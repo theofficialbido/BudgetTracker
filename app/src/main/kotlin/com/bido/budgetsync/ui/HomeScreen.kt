@@ -414,13 +414,18 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
     }
 }
 
+private const val FRESH_SYNC_MS = 20 * 60 * 1000L
+
 @Composable
 private fun SyncRow(waiting: Int, status: String, lastSync: Long, syncing: Boolean, modifier: Modifier = Modifier, onSync: () -> Unit) {
-    val ok = waiting == 0 && status.startsWith("Synced")
+    // "Synced" is only true for a little while: the saved message says nothing about the laptop being there now.
+    val fresh = lastSync > 0 && System.currentTimeMillis() - lastSync < FRESH_SYNC_MS
+    val ok = waiting == 0 && status.startsWith("Synced") && fresh
+    val stale = waiting == 0 && status.startsWith("Synced") && !fresh
     val dot = when {
         syncing -> MaterialTheme.colorScheme.outline
         ok -> incomeColor()
-        waiting > 0 -> statusColor("WATCH")
+        waiting > 0 || stale -> statusColor("WATCH")
         else -> statusColor("OVER")
     }
     AppCard(modifier.animateContentSize()) {
@@ -432,6 +437,7 @@ private fun SyncRow(waiting: Int, status: String, lastSync: Long, syncing: Boole
                     when {
                         syncing -> "Syncing…"
                         waiting > 0 -> "$waiting waiting to sync. $status"
+                        stale -> "Laptop not checked recently. Tap Sync now to confirm."
                         else -> status.ifBlank { "Not synced yet" }
                     },
                     style = MaterialTheme.typography.bodyMedium,
