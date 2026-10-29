@@ -65,6 +65,13 @@ class Prefs(context: Context) {
         get() = (sp.getString("alertState", "") ?: "").lines().mapNotNull { l -> l.lastIndexOf('=').takeIf { it > 0 }?.let { i -> l.substring(0, i) to l.substring(i + 1) } }.toMap()
         set(v) = sp.edit().putString("alertState", v.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
 
+    /** Months that start on a day other than the 1st, as "2026-10=2026-09-25;..." (see [MonthBounds]). */
+    var monthStarts: String
+        get() = sp.getString("monthStarts", "") ?: ""
+        set(v) = sp.edit().putString("monthStarts", v).apply()
+
+    val monthBounds: MonthBounds get() = MonthBounds.decode(monthStarts)
+
     var lastReminderDate: String
         get() = sp.getString("lastReminderDate", "") ?: ""
         set(v) = sp.edit().putString("lastReminderDate", v).apply()

@@ -116,10 +116,11 @@ object Alerts {
         val state = prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
         val entries = Calc.entries(state, db.expenseDao().notInCacheNow())
         val now = java.time.LocalDateTime.now()
-        val month = YearMonth.from(now)
+        val bounds = prefs.monthBounds
+        val month = bounds.monthOf(now.toLocalDate())
         val summary = Calc.summarize(
             state, entries, db.customCategoryDao().allNow(), month,
-            Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()),
+            Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()), bounds,
         )
 
         if (prefs.alertsCategory || !notify) {

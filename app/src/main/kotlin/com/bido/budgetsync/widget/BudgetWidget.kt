@@ -63,8 +63,8 @@ class BudgetWidget : AppWidgetProvider() {
             val state = prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
             val entries = Calc.entries(state, db.expenseDao().notInCacheNow())
             val summary = Calc.summarize(
-                state, entries, db.customCategoryDao().allNow(), YearMonth.now(),
-                Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()),
+                state, entries, db.customCategoryDao().allNow(), prefs.monthBounds.monthOf(java.time.LocalDate.now()),
+                Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()), prefs.monthBounds,
             )
             val waiting = entries.count { it.waiting }
             return RemoteViews(context.packageName, R.layout.widget_budget).apply {

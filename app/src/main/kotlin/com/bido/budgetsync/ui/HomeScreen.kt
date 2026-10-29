@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -97,6 +98,8 @@ fun HomeScreen(
     val state by vm.state.collectAsState()
     val summary by vm.summary.collectAsState()
     val forecast by vm.forecast.collectAsState()
+    val bounds by vm.bounds.collectAsState()
+    var editingMonth by remember { mutableStateOf(false) }
     val pendingClose by vm.pendingClose.collectAsState()
     val templates by vm.expenseTemplates.collectAsState()
     val allEntries by vm.entries.collectAsState()
@@ -179,7 +182,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "summary") { BalanceBanner(summary, neverSynced = state == null, onHistory, onSettings) }
+                item(key = "summary") { BalanceBanner(summary, neverSynced = state == null, onHistory, onSettings, onMonthDates = { editingMonth = true }) }
 
                 pendingClose?.let { p ->
                     item(key = "close") {
@@ -291,6 +294,13 @@ fun HomeScreen(
 
     editing?.let { EntryEditor(vm, it, categories, onDismiss = { editing = null }) }
 
+    if (editingMonth) {
+        MonthDatesDialog(
+            bounds, summary.month, onStart = vm::startMonthOn, onEnd = vm::endMonthOn,
+            onReset = vm::resetMonthDates, onDismiss = { editingMonth = false },
+        )
+    }
+
     // Ask once for permission to send the 9pm reminder (Android 13 and later need it to be granted).
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var askNotifications by remember {
@@ -323,11 +333,12 @@ fun HomeScreen(
 
 /** The banner: what is left to spend this month, how far through the plan you are, and the three totals. */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, neverSynced: Boolean, onHistory: () -> Unit, onSettings: () -> Unit) {
+private fun BalanceBanner(summary: MonthSummary, neverSynced: Boolean, onHistory: () -> Unit, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
         title = "Budget",
         subtitle = monthLabel(summary.month),
         actions = {
+            HeaderAction(Icons.Default.DateRange, "Month dates", onMonthDates)
             HeaderAction(Icons.Default.BarChart, "History and trends", onHistory)
             HeaderAction(Icons.Default.Settings, "Settings", onSettings)
         },

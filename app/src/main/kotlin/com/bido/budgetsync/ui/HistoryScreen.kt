@@ -60,15 +60,16 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val entries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
 
-    val now = YearMonth.now()
+    val bounds by vm.bounds.collectAsState()
+    val now = bounds.monthOf(java.time.LocalDate.now())
     var selectedText by rememberSaveable { mutableStateOf(now.toString()) }
     val selected = YearMonth.parse(selectedText)
 
     val plans by vm.plans.collectAsState()
     val closings by vm.closings.collectAsState()
-    val points = remember(state, entries, custom, now, plans, closings) { Calc.history(state, entries, custom, now, 6, plans, closings) }
-    val current = remember(state, entries, custom, selected, plans, closings) { Calc.summarize(state, entries, custom, selected, plans, closings) }
-    val previous = remember(state, entries, custom, selected, plans, closings) { Calc.summarize(state, entries, custom, selected.minusMonths(1), plans, closings) }
+    val points = remember(state, entries, custom, now, plans, closings, bounds) { Calc.history(state, entries, custom, now, 6, plans, closings, bounds) }
+    val current = remember(state, entries, custom, selected, plans, closings, bounds) { Calc.summarize(state, entries, custom, selected, plans, closings, bounds) }
+    val previous = remember(state, entries, custom, selected, plans, closings, bounds) { Calc.summarize(state, entries, custom, selected.minusMonths(1), plans, closings, bounds) }
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }
 

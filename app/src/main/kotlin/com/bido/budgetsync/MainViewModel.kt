@@ -10,6 +10,7 @@ import com.bido.budgetsync.data.Closing
 import com.bido.budgetsync.data.CustomCategory
 import com.bido.budgetsync.data.Entry
 import com.bido.budgetsync.data.Expense
+import com.bido.budgetsync.data.MonthBounds
 import com.bido.budgetsync.data.MonthClosing
 import com.bido.budgetsync.data.MonthSummary
 import com.bido.budgetsync.data.PendingClose
@@ -66,22 +67,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.DEFAULT_CATEGORIES)
 
     /** The month the home screen is about. Refreshed whenever the app comes to the front, so it rolls over at month end. */
-    private val currentMonth = MutableStateFlow(YearMonth.now())
+    private val _bounds = MutableStateFlow(prefs.monthBounds)
+
+    /** Where each month starts and ends (the 1st to the last day unless changed with [startMonthOn] or [endMonthOn]). */
+    val bounds: StateFlow<MonthBounds> = _bounds.asStateFlow()
+    private val currentMonth = MutableStateFlow(_bounds.value.monthOf(LocalDate.now()))
 
     /** Plans set in the app, and what was decided at each month end (the laptop's copy fills in after a reinstall). */
     val plans: StateFlow<Map<String, Double>> = db.planDao().all().map { Calc.planMap(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val closings: StateFlow<List<Closing>> = combine(_state, db.monthClosingDao().all()) { s, local -> Calc.mergeClosings(s, local) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    private val bookkeeping = combine(plans, closings) { p, c -> p to c }
+    private val bookkeeping = combine(plans, closings, _bounds) { p, c, b -> Triple(p, c, b) }
 
     /** Totals for the current month, worked out on the phone: income declared minus spending declared, plus what carried in. */
     val summary: StateFlow<MonthSummary> = combine(_state, entries, customCategories, currentMonth, bookkeeping) { s, e, c, m, b ->
-        Calc.summarize(s, e, c, m, b.first, b.second)
+        Calc.summarize(s, e, c, m, b.first, b.second, b.third)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Calc.summarize(loadState(), emptyList(), emptyList(), YearMonth.now()))
 
     /** The earliest finished month still waiting for "carry it over" or "start at 0", if any. */
-    val pendingClose: StateFlow<PendingClose?> = combine(entries, closings, currentMonth) { e, c, m -> Calc.pendingClose(e, c, m) }
+    val pendingClose: StateFlow<PendingClose?> = combine(entries, closings, currentMonth, _bounds) { e, c, m, b -> Calc.pendingClose(e, c, m, b) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val _status = MutableStateFlow(prefs.lastSyncMessage)
     val status = _status.asStateFlow()
@@ -113,7 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
 
     fun onOpen() {
-        currentMonth.value = YearMonth.now()
+        currentMonth.value = _bounds.value.monthOf(LocalDate.now())
         SyncScheduler.ensurePeriodic(getApplication())
         Alerts.reschedule(getApplication())   // keeps the 9pm reminder alarm set, also right after an update
         viewModelScope.launch {
@@ -193,8 +198,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val forecast: StateFlow<Calc.Forecast> = combine(_state, entries, customCategories, currentMonth, bookkeeping) { s, e, c, _, b ->
-        Calc.forecast(s, e, c, LocalDate.now(), b.first, b.second)
+        Calc.forecast(s, e, c, LocalDate.now(), b.first, b.second, b.third)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(loadState(), emptyList(), emptyList(), LocalDate.now()))
+
+    // ---- moving where a month starts and ends ------------------------------------------------------------------
+
+    /** Stores new month boundaries and re-aims Home at whichever month today now falls in. */
+    private fun saveBounds(b: MonthBounds) {
+        prefs.monthStarts = b.encode()
+        _bounds.value = b
+        currentMonth.value = b.monthOf(LocalDate.now())
+        com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
+    }
+
+    /** Starts [month] on [date] (e.g. October from 25 September); the month before ends the day before. Returns an error, or null. */
+    fun startMonthOn(month: YearMonth, date: LocalDate): String? {
+        val next = _bounds.value.withStart(month, date)
+            ?: return "${monthName(month)} can only start between ${_bounds.value.allowedStarts(month).let { "${it.start} and ${it.endInclusive}" }}."
+        saveBounds(next)
+        say(if (date == month.atDay(1)) "${monthName(month)} starts on the 1st again" else "${monthName(month)} now starts on $date")
+        return null
+    }
+
+    /** Ends [month] on [date] (e.g. October on the 27th): the next month starts the day after. Returns an error, or null. */
+    fun endMonthOn(month: YearMonth, date: LocalDate): String? {
+        val following = month.plusMonths(1)
+        val next = _bounds.value.withStart(following, date.plusDays(1))
+            ?: return "${monthName(month)} can only end between ${_bounds.value.allowedStarts(following).let { "${it.start.minusDays(1)} and ${it.endInclusive.minusDays(1)}" }}."
+        saveBounds(next)
+        say(if (date == month.atEndOfMonth()) "${monthName(month)} ends on its last day again" else "${monthName(month)} now ends on $date")
+        return null
+    }
+
+    /** Puts [month] back to running from its 1st to its last day. */
+    fun resetMonthDates(month: YearMonth) {
+        saveBounds(_bounds.value.reset(month).reset(month.plusMonths(1)))
+        say("${monthName(month)} runs from the 1st to the last day")
+    }
+
+    private fun monthName(m: YearMonth) = m.month.name.lowercase().replaceFirstChar { it.uppercase() }
 
     /** Records what you chose at a month end. [reset] true means "invest or treat myself, and start the next month at 0". */
     fun closeMonth(month: YearMonth, reset: Boolean, invested: Double = 0.0, splurged: Double = 0.0) {

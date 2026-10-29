@@ -27,8 +27,9 @@ object LaptopSync {
         val closings = db.monthClosingDao().allNow()
 
         val entries = Calc.entries(state, db.expenseDao().notInCacheNow())
-        val month = YearMonth.now()
-        val s = Calc.summarize(state, entries, categories, month, Calc.planMap(plans), Calc.mergeClosings(state, closings))
+        val bounds = Prefs(context).monthBounds
+        val month = bounds.monthOf(LocalDate.now())
+        val s = Calc.summarize(state, entries, categories, month, Calc.planMap(plans), Calc.mergeClosings(state, closings), bounds)
         val spent = s.total.actual
         return BudgetSnapshot(
             device = Build.MODEL ?: "phone",

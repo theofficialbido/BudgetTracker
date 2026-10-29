@@ -96,7 +96,7 @@ object Calc {
      */
     fun summarize(
         state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, month: YearMonth,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(),
+        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): MonthSummary {
         val watch = state?.watchAt ?: 0.8
         val over = state?.overAt ?: 1.0
@@ -112,7 +112,7 @@ object Calc {
         val all = (base + extras + phoneOnly).distinctBy { it.first.trim().lowercase() }
         val customNames = (extras + phoneOnly).map { it.first }.toSet()
 
-        val inMonth = entries.filter { it.date != null && YearMonth.from(it.date) == month }
+        val inMonth = entries.filter { it.date != null && bounds.monthOf(it.date) == month }
         val spending = inMonth.filter { !it.isIncome }
         // A category the phone no longer knows (renamed in Excel) counts under "Other", as the helper does when writing.
         val orphans = spending.filter { s -> all.none { it.first.equals(s.category, true) } }.sumOf { it.amount }
@@ -128,29 +128,29 @@ object Calc {
         val totalStatus = status(totalPlanned, totalActual, watch, over)
         val total = CategorySummary("Total", totalPlanned, totalActual, ratio(totalActual, totalPlanned), totalStatus)
         val income = inMonth.filter { it.isIncome }.sumOf { it.amount }
-        val carried = openingFor(entries, closings, month)
+        val carried = openingFor(entries, closings, month, bounds)
         return MonthSummary(month, lines, total, income, carried, carried + income - spending.sumOf { it.amount })
     }
 
     // ---- left to spend: a running balance with a decision at each month end ----------------------------------------
 
-    private fun received(entries: List<Entry>, m: YearMonth) =
-        entries.filter { it.isIncome && it.date != null && YearMonth.from(it.date) == m }.sumOf { it.amount }
+    private fun received(entries: List<Entry>, m: YearMonth, b: MonthBounds) =
+        entries.filter { it.isIncome && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
 
-    private fun spent(entries: List<Entry>, m: YearMonth) =
-        entries.filter { !it.isIncome && it.date != null && YearMonth.from(it.date) == m }.sumOf { it.amount }
+    private fun spent(entries: List<Entry>, m: YearMonth, b: MonthBounds) =
+        entries.filter { !it.isIncome && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
 
-    private fun firstMonth(entries: List<Entry>): YearMonth? = entries.mapNotNull { it.date }.minOrNull()?.let { YearMonth.from(it) }
+    private fun firstMonth(entries: List<Entry>, b: MonthBounds): YearMonth? = entries.mapNotNull { it.date }.minOrNull()?.let { b.monthOf(it) }
 
     /**
      * What carries into [month] from everything before it. Each earlier month hands on what it ended with, unless it was
      * closed with "start at 0" (or has no decision yet, which counts as carrying on until you decide).
      */
-    fun openingFor(entries: List<Entry>, closings: List<Closing>, month: YearMonth): Double {
-        var m = firstMonth(entries) ?: return 0.0
+    fun openingFor(entries: List<Entry>, closings: List<Closing>, month: YearMonth, bounds: MonthBounds = MonthBounds.CALENDAR): Double {
+        var m = firstMonth(entries, bounds) ?: return 0.0
         var opening = 0.0
         while (m < month) {
-            val end = opening + received(entries, m) - spent(entries, m)
+            val end = opening + received(entries, m, bounds) - spent(entries, m, bounds)
             opening = if (closings.any { it.month == m && it.reset }) 0.0 else end
             m = m.plusMonths(1)
         }
@@ -158,13 +158,13 @@ object Calc {
     }
 
     /** The earliest month before [current] that had entries and has no decision yet, or null. */
-    fun pendingClose(entries: List<Entry>, closings: List<Closing>, current: YearMonth): PendingClose? {
-        var m = firstMonth(entries) ?: return null
+    fun pendingClose(entries: List<Entry>, closings: List<Closing>, current: YearMonth, bounds: MonthBounds = MonthBounds.CALENDAR): PendingClose? {
+        var m = firstMonth(entries, bounds) ?: return null
         var opening = 0.0
         while (m < current) {
-            val end = opening + received(entries, m) - spent(entries, m)
+            val end = opening + received(entries, m, bounds) - spent(entries, m, bounds)
             val closed = closings.any { it.month == m }
-            val busy = entries.any { it.date != null && YearMonth.from(it.date) == m }
+            val busy = entries.any { it.date != null && bounds.monthOf(it.date) == m }
             if (!closed && busy && Math.abs(end) >= 0.5) return PendingClose(m, end)
             opening = if (closings.any { it.month == m && it.reset }) 0.0 else end
             m = m.plusMonths(1)
@@ -220,13 +220,13 @@ object Calc {
      */
     fun forecast(
         state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, today: LocalDate,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(),
+        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): Forecast {
-        val month = YearMonth.from(today)
-        val summary = summarize(state, entries, custom, month, plans, closings)
-        val elapsed = today.dayOfMonth
-        val daysAfterToday = month.lengthOfMonth() - elapsed
-        val spending = entries.filter { !it.isIncome && it.date != null && YearMonth.from(it.date) == month && !it.date.isAfter(today) }
+        val month = bounds.monthOf(today)
+        val summary = summarize(state, entries, custom, month, plans, closings, bounds)
+        val elapsed = (today.toEpochDay() - bounds.start(month).toEpochDay()).toInt() + 1
+        val daysAfterToday = (bounds.length(month) - elapsed).coerceAtLeast(0)
+        val spending = entries.filter { !it.isIncome && it.date != null && bounds.monthOf(it.date) == month && !it.date.isAfter(today) }
 
         val paces = summary.categories.map { c ->
             val mine = spending.filter { it.category.equals(c.name, true) }
@@ -256,11 +256,11 @@ object Calc {
     /** The [count] months ending at [end], oldest first. */
     fun history(
         state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, end: YearMonth, count: Int = 6,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(),
+        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): List<MonthPoint> =
         (count - 1 downTo 0).map { back ->
             val m = end.minusMonths(back.toLong())
-            val s = summarize(state, entries, custom, m, plans, closings)
+            val s = summarize(state, entries, custom, m, plans, closings, bounds)
             MonthPoint(m, s.total.actual, s.incomeReceived, s.total.planned, s.left)
         }
 

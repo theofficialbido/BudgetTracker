@@ -70,20 +70,22 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
     val custom by vm.customCategories.collectAsState()
     var editing by remember { mutableStateOf<Entry?>(null) }
 
-    var monthText by rememberSaveable { mutableStateOf(initialMonth ?: YearMonth.now().toString()) }
+    val bounds by vm.bounds.collectAsState()
+    val thisMonth = bounds.monthOf(LocalDate.now())
+    var monthText by rememberSaveable { mutableStateOf(initialMonth ?: thisMonth.toString()) }
     val month = YearMonth.parse(monthText)
     val isIncome = category.equals(Calc.INCOME, ignoreCase = true)
 
     val plans by vm.plans.collectAsState()
     val closings by vm.closings.collectAsState()
     var changingPlan by remember { mutableStateOf(false) }
-    val summary = remember(state, allEntries, custom, month, plans, closings) {
-        Calc.summarize(state, allEntries, custom, month, plans, closings)
+    val summary = remember(state, allEntries, custom, month, plans, closings, bounds) {
+        Calc.summarize(state, allEntries, custom, month, plans, closings, bounds)
     }
     val line = summary.categories.firstOrNull { it.name.equals(category, ignoreCase = true) }
-    val items = remember(allEntries, category, month) {
+    val items = remember(allEntries, category, month, bounds) {
         allEntries
-            .filter { it.category.equals(category, ignoreCase = true) && it.date?.let { d -> YearMonth.from(d) } == month }
+            .filter { it.category.equals(category, ignoreCase = true) && it.date?.let { d -> bounds.monthOf(d) } == month }
             .sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.local?.createdAt ?: (it.key.drop(2).toLongOrNull() ?: 0L) })
     }
     val total = items.sumOf { it.amount }
@@ -111,10 +113,10 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month", tint = Color.White)
                         }
                         Text(monthLabel(month), color = Color.White, fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = { monthText = month.plusMonths(1).toString() }, enabled = month < YearMonth.now()) {
+                        IconButton(onClick = { monthText = month.plusMonths(1).toString() }, enabled = month < thisMonth) {
                             Icon(
                                 Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month",
-                                tint = Color.White.copy(alpha = if (month < YearMonth.now()) 1f else 0.35f),
+                                tint = Color.White.copy(alpha = if (month < thisMonth) 1f else 0.35f),
                             )
                         }
                     }
