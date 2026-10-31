@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import com.bido.budgetsync.ui.BudgetTheme
 import com.bido.budgetsync.ui.CategoryDetailScreen
 import com.bido.budgetsync.ui.HistoryScreen
 import com.bido.budgetsync.ui.HomeScreen
+import com.bido.budgetsync.ui.LocalCategoryEmojis
 import com.bido.budgetsync.ui.ReviewScreen
 import com.bido.budgetsync.ui.SettingsScreen
 
@@ -68,6 +70,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     var selectedMonth by rememberSaveable { mutableStateOf("") }   // "" means the current month
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
     val categories by vm.categories.collectAsState()
+    val emojis by vm.categoryEmojis.collectAsState()
 
     LaunchedEffect(openRequest) {
         when (openRequest) {
@@ -77,33 +80,35 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
         if (openRequest != null) onHandled()
     }
 
-    when (screen) {
-        Screen.HOME -> HomeScreen(
-            vm,
-            categories = categories,
-            onAdd = { income -> addIncome = income; screen = Screen.ADD },
-            onCategory = { name -> selectedCategory = name; selectedMonth = ""; screen = Screen.CATEGORY },
-            onHistory = { screen = Screen.HISTORY },
-            onReview = { screen = Screen.REVIEW },
-            onSettings = { screen = Screen.SETTINGS },
-        )
-        Screen.ADD -> AddExpenseScreen(
-            vm = vm,
-            categories = categories,
-            startAsIncome = addIncome,
-            onSave = { amount, cat, desc, date -> vm.addEntry(amount, cat, desc, date); screen = Screen.HOME },
-            onBack = { screen = Screen.HOME },
-        )
-        Screen.CATEGORY -> CategoryDetailScreen(
-            vm, selectedCategory, categories = categories, initialMonth = selectedMonth.ifBlank { null },
-            onBack = { screen = if (selectedMonth.isBlank()) Screen.HOME else Screen.HISTORY },
-        )
-        Screen.HISTORY -> HistoryScreen(
-            vm,
-            onCategory = { name, month -> selectedCategory = name; selectedMonth = month; screen = Screen.CATEGORY },
-            onBack = { screen = Screen.HOME },
-        )
-        Screen.REVIEW -> ReviewScreen(vm, categories, onBack = { screen = Screen.HOME })
-        Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
+    CompositionLocalProvider(LocalCategoryEmojis provides emojis) {
+        when (screen) {
+            Screen.HOME -> HomeScreen(
+                vm,
+                categories = categories,
+                onAdd = { income -> addIncome = income; screen = Screen.ADD },
+                onCategory = { name -> selectedCategory = name; selectedMonth = ""; screen = Screen.CATEGORY },
+                onHistory = { screen = Screen.HISTORY },
+                onReview = { screen = Screen.REVIEW },
+                onSettings = { screen = Screen.SETTINGS },
+            )
+            Screen.ADD -> AddExpenseScreen(
+                vm = vm,
+                categories = categories,
+                startAsIncome = addIncome,
+                onSave = { amount, cat, desc, date -> vm.addEntry(amount, cat, desc, date); screen = Screen.HOME },
+                onBack = { screen = Screen.HOME },
+            )
+            Screen.CATEGORY -> CategoryDetailScreen(
+                vm, selectedCategory, categories = categories, initialMonth = selectedMonth.ifBlank { null },
+                onBack = { screen = if (selectedMonth.isBlank()) Screen.HOME else Screen.HISTORY },
+            )
+            Screen.HISTORY -> HistoryScreen(
+                vm,
+                onCategory = { name, month -> selectedCategory = name; selectedMonth = month; screen = Screen.CATEGORY },
+                onBack = { screen = Screen.HOME },
+            )
+            Screen.REVIEW -> ReviewScreen(vm, categories, onBack = { screen = Screen.HOME })
+            Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
+        }
     }
 }

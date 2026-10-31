@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13
+
+### Added
+- **Month dates:** start a month early or end it early (Home, calendar button). The month keeps its name and statistics; the neighbouring month picks up the days.
+- **Emoji for new categories:** when adding a category, tap an emoji or type any other from the keyboard. It replaces the category's icon on every screen. Categories you already have keep their icon.
+
+### Changed
+- **The app no longer uses Budget.xlsx.** Entries, plans, categories and month-end decisions live on the phone only. On the first launch after updating, the last cached copy of the workbook is imported once so history is kept.
+- Settings talks about BaseCamp only for app updates. "Sync now", pull to refresh and the "waiting to sync" labels are gone.
+- Entries from the workbook can now be edited and deleted on the phone like any other.
+
+### Removed
+- The laptop helper and the snapshot contract. BaseCamp can no longer receive budget data from this app, and its "Update phone" button no longer pushes builds; use Check for update in Settings.
+
 ## 1.12
 
 ### Added

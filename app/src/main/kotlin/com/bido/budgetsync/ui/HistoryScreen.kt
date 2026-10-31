@@ -56,7 +56,6 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onBack: () -> Unit) {
-    val state by vm.state.collectAsState()
     val entries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
 
@@ -67,9 +66,9 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
 
     val plans by vm.plans.collectAsState()
     val closings by vm.closings.collectAsState()
-    val points = remember(state, entries, custom, now, plans, closings, bounds) { Calc.history(state, entries, custom, now, 6, plans, closings, bounds) }
-    val current = remember(state, entries, custom, selected, plans, closings, bounds) { Calc.summarize(state, entries, custom, selected, plans, closings, bounds) }
-    val previous = remember(state, entries, custom, selected, plans, closings, bounds) { Calc.summarize(state, entries, custom, selected.minusMonths(1), plans, closings, bounds) }
+    val points = remember(entries, custom, now, plans, closings, bounds) { Calc.history(entries, custom, now, 6, plans, closings, bounds) }
+    val current = remember(entries, custom, selected, plans, closings, bounds) { Calc.summarize(entries, custom, selected, plans, closings, bounds) }
+    val previous = remember(entries, custom, selected, plans, closings, bounds) { Calc.summarize(entries, custom, selected.minusMonths(1), plans, closings, bounds) }
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }
 

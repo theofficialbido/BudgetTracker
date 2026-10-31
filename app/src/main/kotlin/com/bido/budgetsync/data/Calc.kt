@@ -3,20 +3,14 @@ package com.bido.budgetsync.data
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** One dated entry from either the cached workbook data or the phone. Income has category [Calc.INCOME]. */
+/** One dated entry. Income has category [Calc.INCOME]. [key] is the id of the stored entry. */
 data class Entry(
     val key: String,
     val date: LocalDate?,
     val category: String,
     val description: String,
     val amount: Double,
-    /** True while the laptop has not written it to Budget.xlsx yet. */
-    val waiting: Boolean,
-    /** The phone-side record, if this entry was made here and is not yet part of the cached workbook data. */
-    val local: Expense? = null,
-    /** Where it lives in Budget.xlsx ("Log" or "Income", and the row), for entries already there. Null for phone-only ones. */
-    val sheet: String? = null,
-    val row: Int? = null,
+    val createdAt: Long = 0L,
 ) {
     val isIncome get() = category.equals(Calc.INCOME, ignoreCase = true)
 }
@@ -47,74 +41,52 @@ data class Closing(val month: YearMonth, val reset: Boolean, val invested: Doubl
 /** The earliest finished month that still needs a decision, and what it ended with (negative means overspent). */
 data class PendingClose(val month: YearMonth, val balance: Double)
 
-/**
- * Works out the Tracker numbers on the phone, the same way the workbook does, from the last data fetched from the laptop
- * (plans, alert levels, rows already in Budget.xlsx) plus what was entered on the phone since. No connection needed.
- */
+/** Works out the budget numbers on the phone from the entries, plans and month-end decisions stored here. */
 object Calc {
     const val INCOME = "Income"
+    const val WATCH_AT = 0.8
+    const val OVER_AT = 1.0
     val DEFAULT_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", "Other")
 
-    /** Rows in the cached workbook data plus phone entries it does not contain yet. */
-    fun entries(state: ServerState?, local: List<Expense>): List<Entry> {
-        val fromWorkbook = (state?.log ?: emptyList()).map {
-            Entry("r-${it.row}", parse(it.date), it.category, it.description, it.amount ?: 0.0, false, sheet = "Log", row = it.row)
-        } + (state?.incomeLog ?: emptyList()).map {
-            Entry("i-${it.row}", parse(it.date), INCOME, it.source, it.amount ?: 0.0, false, sheet = "Income", row = it.row)
-        }
-        val fromPhone = local.filter { !it.inCache }.map {
-            Entry("w-${it.id}", parse(it.date), it.category, it.description, it.amount, waiting = !it.synced, local = it)
-        }
-        return fromWorkbook + fromPhone
-    }
+    fun entries(local: List<Expense>): List<Entry> =
+        local.map { Entry(it.id, parse(it.date), it.category, it.description, it.amount, it.createdAt) }
 
-    /** Month-end decisions from the laptop's copy and from this phone; a decision made here wins for the same month. */
-    fun mergeClosings(state: ServerState?, local: List<MonthClosing>): List<Closing> {
-        val fromPhone = local.mapNotNull { c ->
-            runCatching { Closing(YearMonth.parse(c.month), c.reset, c.invested, c.splurged) }.getOrNull()
-        }
-        val fromLaptop = (state?.closings ?: emptyList()).mapNotNull { c ->
-            runCatching { Closing(YearMonth.parse(c.month), c.reset, c.invested, c.splurged) }.getOrNull()
-        }.filter { l -> fromPhone.none { it.month == l.month } }
-        return fromPhone + fromLaptop
+    fun closings(local: List<MonthClosing>): List<Closing> = local.mapNotNull { c ->
+        runCatching { Closing(YearMonth.parse(c.month), c.reset, c.invested, c.splurged) }.getOrNull()
     }
 
     fun planMap(plans: List<PlanOverride>): Map<String, Double> = plans.associate { it.name to it.planned }
 
-    /** All category names to offer: the workbook's, those from the laptop's extras sheet, and ones made on the phone. */
-    fun categoryNames(state: ServerState?, custom: List<CustomCategory>): List<String> {
-        val names = ArrayList<String>()
-        (state?.tracker?.map { it.category }?.ifEmpty { null } ?: DEFAULT_CATEGORIES).forEach { names += it }
-        state?.extras?.forEach { e -> if (names.none { it.equals(e.category, true) }) names += e.category }
+    /** All category names to offer: the defaults, then the ones made on the phone. */
+    fun categoryNames(custom: List<CustomCategory>): List<String> {
+        val names = ArrayList<String>(DEFAULT_CATEGORIES)
         custom.forEach { c -> if (names.none { it.equals(c.name, true) }) names += c.name }
         return names
     }
 
-    /**
-     * [plans] are the plans set in the app; they win over the ones last read from the workbook. [closings] are the month-end
-     * decisions, which decide what carries into [month].
-     */
+    /** Each chosen emoji by lower-case category name, since entries match their category whatever the case. */
+    fun emojiMap(custom: List<CustomCategory>): Map<String, String> =
+        custom.filter { it.emoji.isNotEmpty() }.associate { it.name.lowercase() to it.emoji }
+
+    /** [plans] are the monthly plans per category. [closings] are the month-end decisions, which decide what carries into [month]. */
     fun summarize(
-        state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, month: YearMonth,
+        entries: List<Entry>, custom: List<CustomCategory>, month: YearMonth,
         plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): MonthSummary {
-        val watch = state?.watchAt ?: 0.8
-        val over = state?.overAt ?: 1.0
+        val watch = WATCH_AT
+        val over = OVER_AT
         val byName = plans.mapKeys { it.key.lowercase() }
-        fun planned(name: String, fromBook: Double) = byName[name.lowercase()] ?: fromBook
-        val base = (state?.tracker?.map { it.category to it.planned }?.ifEmpty { null } ?: DEFAULT_CATEGORIES.map { it to 0.0 })
-            .map { (n, p) -> n to planned(n, p) }
-        val extras = (state?.extras?.map { it.category to it.planned } ?: emptyList()).map { (n, p) -> n to planned(n, p) }
-        val phoneOnly = custom
-            .filter { c -> (base + extras).none { it.first.equals(c.name, true) } }
-            .map { it.name to planned(it.name, it.planned) }
-        // Names are typed by hand in Excel, so one can repeat; a repeat would double-count and crash Home's list keys.
-        val all = (base + extras + phoneOnly).distinctBy { it.first.trim().lowercase() }
-        val customNames = (extras + phoneOnly).map { it.first }.toSet()
+        fun planned(name: String) = byName[name.lowercase()] ?: 0.0
+        val base = DEFAULT_CATEGORIES.map { it to planned(it) }
+        val added = custom
+            .filter { c -> base.none { it.first.equals(c.name, true) } }
+            .map { it.name to (byName[it.name.lowercase()] ?: it.planned) }
+        val all = (base + added).distinctBy { it.first.trim().lowercase() }
+        val customNames = added.map { it.first }.toSet()
 
         val inMonth = entries.filter { it.date != null && bounds.monthOf(it.date) == month }
         val spending = inMonth.filter { !it.isIncome }
-        // A category the phone no longer knows (renamed in Excel) counts under "Other", as the helper does when writing.
+        // An entry whose category no longer exists counts under "Other".
         val orphans = spending.filter { s -> all.none { it.first.equals(s.category, true) } }.sumOf { it.amount }
 
         val lines = all.map { (name, planned) ->
@@ -219,11 +191,11 @@ object Calc {
      * subscription) is treated as a one-off, not as a daily habit, so paying it on day 1 does not predict a huge bill.
      */
     fun forecast(
-        state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, today: LocalDate,
+        entries: List<Entry>, custom: List<CustomCategory>, today: LocalDate,
         plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): Forecast {
         val month = bounds.monthOf(today)
-        val summary = summarize(state, entries, custom, month, plans, closings, bounds)
+        val summary = summarize(entries, custom, month, plans, closings, bounds)
         val elapsed = (today.toEpochDay() - bounds.start(month).toEpochDay()).toInt() + 1
         val daysAfterToday = (bounds.length(month) - elapsed).coerceAtLeast(0)
         val spending = entries.filter { !it.isIncome && it.date != null && bounds.monthOf(it.date) == month && !it.date.isAfter(today) }
@@ -255,12 +227,12 @@ object Calc {
 
     /** The [count] months ending at [end], oldest first. */
     fun history(
-        state: ServerState?, entries: List<Entry>, custom: List<CustomCategory>, end: YearMonth, count: Int = 6,
+        entries: List<Entry>, custom: List<CustomCategory>, end: YearMonth, count: Int = 6,
         plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): List<MonthPoint> =
         (count - 1 downTo 0).map { back ->
             val m = end.minusMonths(back.toLong())
-            val s = summarize(state, entries, custom, m, plans, closings, bounds)
+            val s = summarize(entries, custom, m, plans, closings, bounds)
             MonthPoint(m, s.total.actual, s.incomeReceived, s.total.planned, s.left)
         }
 

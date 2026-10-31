@@ -18,40 +18,27 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses ORDER BY createdAt DESC LIMIT 100")
     fun recent(): Flow<List<Expense>>
 
-    /** Entries the cached workbook data does not contain yet; the offline totals add these on top of it. */
-    @Query("SELECT * FROM expenses WHERE inCache = 0 ORDER BY createdAt DESC")
-    fun notInCache(): Flow<List<Expense>>
+    @Query("SELECT * FROM expenses ORDER BY createdAt DESC")
+    fun all(): Flow<List<Expense>>
 
-    @Query("SELECT * FROM expenses WHERE synced = 0 ORDER BY createdAt")
-    suspend fun unsynced(): List<Expense>
+    /** Every entry once (the widget and alerts have no flow to watch). */
+    @Query("SELECT * FROM expenses")
+    suspend fun allNow(): List<Expense>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(expense: Expense)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(expenses: List<Expense>)
+
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun get(id: String): Expense?
 
-    /** Everything the phone has recorded, for the snapshot copy kept on the laptop. */
-    @Query("SELECT * FROM expenses ORDER BY createdAt")
-    suspend fun allNow(): List<Expense>
+    @Query("UPDATE expenses SET date = :date, category = :category, description = :description, amount = :amount WHERE id = :id")
+    suspend fun edit(id: String, date: String, category: String, description: String, amount: Double): Int
 
-    /** Entries the cached data does not contain yet, once (the widget and alerts have no flow to watch). */
-    @Query("SELECT * FROM expenses WHERE inCache = 0")
-    suspend fun notInCacheNow(): List<Expense>
-
-    /** Changes an entry that has not been sent yet. */
-    @Query("UPDATE expenses SET date = :date, category = :category, description = :description, amount = :amount WHERE id = :id AND synced = 0")
-    suspend fun editUnsynced(id: String, date: String, category: String, description: String, amount: Double): Int
-
-    @Query("DELETE FROM expenses WHERE id = :id AND synced = 0")
-    suspend fun deleteUnsynced(id: String): Int
-
-    @Query("UPDATE expenses SET synced = 1 WHERE id IN (:ids)")
-    suspend fun markSynced(ids: List<String>)
-
-    /** Call right after a successful state fetch: everything already synced is now part of that state. */
-    @Query("UPDATE expenses SET inCache = 1 WHERE synced = 1")
-    suspend fun markInCache()
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun delete(id: String): Int
 }
 
 @Dao
@@ -62,14 +49,8 @@ interface CustomCategoryDao {
     @Query("SELECT * FROM custom_categories")
     suspend fun allNow(): List<CustomCategory>
 
-    @Query("SELECT * FROM custom_categories WHERE synced = 0")
-    suspend fun unsynced(): List<CustomCategory>
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(category: CustomCategory): Long
-
-    @Query("UPDATE custom_categories SET synced = 1 WHERE name IN (:names)")
-    suspend fun markSynced(names: List<String>)
 }
 
 @Dao
@@ -80,14 +61,11 @@ interface MonthClosingDao {
     @Query("SELECT * FROM month_closings")
     suspend fun allNow(): List<MonthClosing>
 
-    @Query("SELECT * FROM month_closings WHERE synced = 0")
-    suspend fun unsynced(): List<MonthClosing>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(closing: MonthClosing)
 
-    @Query("UPDATE month_closings SET synced = 1 WHERE month IN (:months)")
-    suspend fun markSynced(months: List<String>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(closing: MonthClosing)
 }
 
 @Dao
@@ -98,14 +76,11 @@ interface PlanDao {
     @Query("SELECT * FROM plans")
     suspend fun allNow(): List<PlanOverride>
 
-    @Query("SELECT * FROM plans WHERE synced = 0")
-    suspend fun unsynced(): List<PlanOverride>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(plan: PlanOverride)
 
-    @Query("UPDATE plans SET synced = 1 WHERE name IN (:names)")
-    suspend fun markSynced(names: List<String>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(plan: PlanOverride)
 }
 
 @Dao
@@ -135,7 +110,7 @@ abstract class PendingSmsDao {
 
 @Database(
     entities = [Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -147,6 +122,41 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        /** Lets a category have an emoji; categories already saved keep their standard icon. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE custom_categories ADD COLUMN emoji TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Drops the columns that tracked what was sent to the laptop. Every row is kept. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE expenses_new (id TEXT NOT NULL, date TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, " +
+                        "amount REAL NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))"
+                )
+                db.execSQL("INSERT INTO expenses_new SELECT id, date, category, description, amount, createdAt FROM expenses")
+                db.execSQL("DROP TABLE expenses")
+                db.execSQL("ALTER TABLE expenses_new RENAME TO expenses")
+
+                db.execSQL("CREATE TABLE month_closings_new (month TEXT NOT NULL, reset INTEGER NOT NULL, invested REAL NOT NULL, splurged REAL NOT NULL, PRIMARY KEY(month))")
+                db.execSQL("INSERT INTO month_closings_new SELECT month, reset, invested, splurged FROM month_closings")
+                db.execSQL("DROP TABLE month_closings")
+                db.execSQL("ALTER TABLE month_closings_new RENAME TO month_closings")
+
+                db.execSQL("CREATE TABLE plans_new (name TEXT NOT NULL, planned REAL NOT NULL, PRIMARY KEY(name))")
+                db.execSQL("INSERT INTO plans_new SELECT name, planned FROM plans")
+                db.execSQL("DROP TABLE plans")
+                db.execSQL("ALTER TABLE plans_new RENAME TO plans")
+
+                db.execSQL("CREATE TABLE custom_categories_new (name TEXT NOT NULL, planned REAL NOT NULL, PRIMARY KEY(name))")
+                db.execSQL("INSERT INTO custom_categories_new SELECT name, planned FROM custom_categories")
+                db.execSQL("DROP TABLE custom_categories")
+                db.execSQL("ALTER TABLE custom_categories_new RENAME TO custom_categories")
+            }
+        }
 
         /** Adds the month-end decisions and in-app plans; existing data is untouched. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -182,7 +192,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "budgetsync.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
         }
     }

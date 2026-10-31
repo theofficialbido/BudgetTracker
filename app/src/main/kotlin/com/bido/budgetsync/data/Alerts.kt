@@ -112,15 +112,15 @@ object Alerts {
     suspend fun evaluate(context: Context, notify: Boolean = true) {
         val prefs = Prefs(context)
         if (!prefs.alertsCategory && !prefs.alertsReminder && notify) return
+        LegacyImport.run(context)
         val db = AppDatabase.get(context)
-        val state = prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
-        val entries = Calc.entries(state, db.expenseDao().notInCacheNow())
+        val entries = Calc.entries(db.expenseDao().allNow())
         val now = java.time.LocalDateTime.now()
         val bounds = prefs.monthBounds
         val month = bounds.monthOf(now.toLocalDate())
         val summary = Calc.summarize(
-            state, entries, db.customCategoryDao().allNow(), month,
-            Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()), bounds,
+            entries, db.customCategoryDao().allNow(), month,
+            Calc.planMap(db.planDao().allNow()), Calc.closings(db.monthClosingDao().allNow()), bounds,
         )
 
         if (prefs.alertsCategory || !notify) {
@@ -151,8 +151,7 @@ object Alerts {
 
     /** Sends the evening reminder now, as it would read tonight (the "Send a test notification" button). */
     suspend fun sendTestReminder(context: Context) {
-        val state = Prefs(context).cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
-        val entries = Calc.entries(state, AppDatabase.get(context).expenseDao().notInCacheNow())
+        val entries = Calc.entries(AppDatabase.get(context).expenseDao().allNow())
         postReminder(context, entries, LocalDate.now())
     }
 
@@ -199,9 +198,8 @@ class BootReceiver : android.content.BroadcastReceiver() {
             Alerts.reschedule(context)
         }
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            // updated from the laptop: sync at once so the laptop sees the new version
             SelfUpdater.clearNotification(context)
-            SyncScheduler.enqueueNow(context)
+            SmsScanScheduler.ensurePeriodic(context)
         }
     }
 }

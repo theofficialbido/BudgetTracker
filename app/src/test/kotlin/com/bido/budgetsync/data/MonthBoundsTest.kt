@@ -50,10 +50,10 @@ class MonthBoundsTest {
     @Test fun statisticsFollowTheMonthName() {
         val b = MonthBounds.CALENDAR.withStart(oct, LocalDate.of(2026, 9, 25))!!
         val entries = listOf(
-            Entry("a", LocalDate.of(2026, 9, 24), "Breakfast", "", 10.0, false),
-            Entry("b", LocalDate.of(2026, 9, 26), "Breakfast", "", 20.0, false),
+            Entry("a", LocalDate.of(2026, 9, 24), "Breakfast", "", 10.0),
+            Entry("b", LocalDate.of(2026, 9, 26), "Breakfast", "", 20.0),
         )
-        assertEquals(10.0, Calc.summarize(null, entries, emptyList(), sep, bounds = b).total.actual, 0.0)
-        assertEquals(20.0, Calc.summarize(null, entries, emptyList(), oct, bounds = b).total.actual, 0.0)
+        assertEquals(10.0, Calc.summarize(entries, emptyList(), sep, bounds = b).total.actual, 0.0)
+        assertEquals(20.0, Calc.summarize(entries, emptyList(), oct, bounds = b).total.actual, 0.0)
     }
 }

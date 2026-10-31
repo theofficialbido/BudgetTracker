@@ -47,7 +47,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Installer results for updates from the laptop. -->
+        <!-- Installer results for updates from BaseCamp. -->
         <receiver
             android:name=".data.SelfUpdateReceiver"
             android:exported="false" />

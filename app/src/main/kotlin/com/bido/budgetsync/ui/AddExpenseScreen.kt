@@ -139,7 +139,7 @@ fun AddExpenseScreen(
                                     if (!income) category = t.category
                                 },
                                 label = { Text(t.label) },
-                                leadingIcon = { Icon(categoryIcon(t.category), null, Modifier.size(18.dp), tint = categoryColor(t.category)) },
+                                leadingIcon = { CategoryGlyph(t.category) },
                                 shape = CircleShape,
                             )
                         }
@@ -162,7 +162,7 @@ fun AddExpenseScreen(
                             categories.forEach { c ->
                                 FilterChip(
                                     selected = c == category, onClick = { category = c }, label = { Text(c) },
-                                    leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(18.dp), tint = categoryColor(c)) },
+                                    leadingIcon = { CategoryGlyph(c) },
                                 )
                             }
                             AssistChip(
@@ -213,7 +213,7 @@ fun AddExpenseScreen(
 
     if (addingCategory) {
         AddCategoryDialog(
-            onAdd = { name, planned -> vm.addCategory(name, planned).also { error -> if (error == null) category = name.trim() } },
+            onAdd = { name, planned, emoji -> vm.addCategory(name, planned, emoji).also { error -> if (error == null) category = name.trim() } },
             onDismiss = { addingCategory = false },
         )
     }

@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.Calc
+import com.bido.budgetsync.data.CategoryEmoji
 import com.bido.budgetsync.data.Closing
 import com.bido.budgetsync.data.CustomCategory
 import com.bido.budgetsync.data.Entry
 import com.bido.budgetsync.data.Expense
+import com.bido.budgetsync.data.LegacyImport
 import com.bido.budgetsync.data.MonthBounds
 import com.bido.budgetsync.data.MonthClosing
 import com.bido.budgetsync.data.MonthSummary
@@ -17,10 +19,7 @@ import com.bido.budgetsync.data.PendingClose
 import com.bido.budgetsync.data.PlanOverride
 import com.bido.budgetsync.data.PendingSms
 import com.bido.budgetsync.data.Prefs
-import com.bido.budgetsync.data.ServerState
-import com.bido.budgetsync.data.SyncException
-import com.bido.budgetsync.data.SyncScheduler
-import com.bido.budgetsync.data.Syncer
+import com.bido.budgetsync.data.SmsScanScheduler
 import com.bido.budgetsync.data.UpdateCheck
 import com.bido.budgetsync.data.Updater
 import com.bido.budgetsync.sms.SmsInboxScanner
@@ -50,57 +49,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val pending: StateFlow<List<PendingSms>> = db.pendingSmsDao().pending()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _state = MutableStateFlow(loadState())
-    val state = _state.asStateFlow()
-
     val customCategories: StateFlow<List<CustomCategory>> = db.customCategoryDao().all()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    private val notInCache: StateFlow<List<Expense>> = db.expenseDao().notInCache()
+
+    /** Every dated entry, stored on the phone. */
+    val entries: StateFlow<List<Entry>> = db.expenseDao().all().map { Calc.entries(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Everything dated, from the cached workbook data plus what was entered on the phone since. Works offline. */
-    val entries: StateFlow<List<Entry>> = combine(_state, notInCache) { s, local -> Calc.entries(s, local) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** Category names to offer everywhere: the workbook's, the laptop's extras, and ones made on the phone. */
-    val categories: StateFlow<List<String>> = combine(_state, customCategories) { s, c -> Calc.categoryNames(s, c) }
+    /** Category names to offer everywhere: the built-in ones and the ones made here. */
+    val categories: StateFlow<List<String>> = customCategories.map { Calc.categoryNames(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.DEFAULT_CATEGORIES)
 
-    /** The month the home screen is about. Refreshed whenever the app comes to the front, so it rolls over at month end. */
+    /** The emoji chosen for each category that has one, by lower-case name. */
+    val categoryEmojis: StateFlow<Map<String, String>> = customCategories.map { Calc.emojiMap(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     private val _bounds = MutableStateFlow(prefs.monthBounds)
 
     /** Where each month starts and ends (the 1st to the last day unless changed with [startMonthOn] or [endMonthOn]). */
     val bounds: StateFlow<MonthBounds> = _bounds.asStateFlow()
+
+    /** The month the home screen is about. Refreshed whenever the app comes to the front, so it rolls over at month end. */
     private val currentMonth = MutableStateFlow(_bounds.value.monthOf(LocalDate.now()))
 
-    /** Plans set in the app, and what was decided at each month end (the laptop's copy fills in after a reinstall). */
+    /** Plans set in the app, and what was decided at each month end. */
     val plans: StateFlow<Map<String, Double>> = db.planDao().all().map { Calc.planMap(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-    val closings: StateFlow<List<Closing>> = combine(_state, db.monthClosingDao().all()) { s, local -> Calc.mergeClosings(s, local) }
+    val closings: StateFlow<List<Closing>> = db.monthClosingDao().all().map { Calc.closings(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val bookkeeping = combine(plans, closings, _bounds) { p, c, b -> Triple(p, c, b) }
 
-    /** Totals for the current month, worked out on the phone: income declared minus spending declared, plus what carried in. */
-    val summary: StateFlow<MonthSummary> = combine(_state, entries, customCategories, currentMonth, bookkeeping) { s, e, c, m, b ->
-        Calc.summarize(s, e, c, m, b.first, b.second, b.third)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, Calc.summarize(loadState(), emptyList(), emptyList(), YearMonth.now()))
+    /** Totals for the current month: income minus spending, plus what carried in. */
+    val summary: StateFlow<MonthSummary> = combine(entries, customCategories, currentMonth, bookkeeping) { e, c, m, b ->
+        Calc.summarize(e, c, m, b.first, b.second, b.third)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Calc.summarize(emptyList(), emptyList(), YearMonth.now()))
 
     /** The earliest finished month still waiting for "carry it over" or "start at 0", if any. */
     val pendingClose: StateFlow<PendingClose?> = combine(entries, closings, currentMonth, _bounds) { e, c, m, b -> Calc.pendingClose(e, c, m, b) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    private val _status = MutableStateFlow(prefs.lastSyncMessage)
-    val status = _status.asStateFlow()
-    private val _lastSyncMs = MutableStateFlow(prefs.lastSyncMs)
-    val lastSyncMs = _lastSyncMs.asStateFlow()
-    private val _syncing = MutableStateFlow(false)
-    val syncing = _syncing.asStateFlow()
 
+    private val _autoDiscover = MutableStateFlow(prefs.autoDiscover)
+    val autoDiscover = _autoDiscover.asStateFlow()
     private val _host = MutableStateFlow(prefs.host)
     val host = _host.asStateFlow()
     private val _token = MutableStateFlow(prefs.token)
     val token = _token.asStateFlow()
-    private val _autoDiscover = MutableStateFlow(prefs.autoDiscover)
-    val autoDiscover = _autoDiscover.asStateFlow()
     private val _smsEnabled = MutableStateFlow(prefs.smsEnabled)
     val smsEnabled = _smsEnabled.asStateFlow()
     private val _senders = MutableStateFlow(prefs.senders)
@@ -108,32 +101,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _foundSenders = MutableStateFlow<List<String>>(emptyList())
     val foundSenders = _foundSenders.asStateFlow()
 
-    val defaultCategories = listOf("Claude subscription", "Breakfast", "Going out", "Other")
-
     companion object {
         const val INCOME = Calc.INCOME
     }
 
-    private fun loadState(): ServerState? =
-        prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
-
     fun onOpen() {
         currentMonth.value = _bounds.value.monthOf(LocalDate.now())
-        SyncScheduler.ensurePeriodic(getApplication())
+        SmsScanScheduler.ensurePeriodic(getApplication())
         Alerts.reschedule(getApplication())   // keeps the 9pm reminder alarm set, also right after an update
         viewModelScope.launch {
+            // brings the old cached copy of Budget.xlsx into the phone's own storage, once
+            runCatching { LegacyImport.run(getApplication()) }
             runCatching { SmsInboxScanner.scan(getApplication()) }
-            syncNow()
+            refreshWidget()
+            runCatching { Alerts.evaluate(getApplication()) }
             checkForUpdateNow()
         }
     }
+
+    // ---- app updates from BaseCamp -------------------------------------------------------------------------------
 
     private val _update = MutableStateFlow<UpdateCheck?>(null)
     val update = _update.asStateFlow()
     private val _checkingUpdate = MutableStateFlow(false)
     val checkingUpdate = _checkingUpdate.asStateFlow()
 
-    /** Asks the laptop whether it has a newer build of this app. */
+    /** Asks BaseCamp whether it has a newer build of this app. */
     fun checkForUpdate() {
         viewModelScope.launch { checkForUpdateNow() }
     }
@@ -156,30 +149,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Runs in the background; use [syncNow] when the caller needs the result. */
-    fun sync() {
-        viewModelScope.launch { syncNow() }
-    }
-
-    /** Several syncs can be requested at once (open, save, button); the spinner stays on until the last one finishes. */
-    private var activeSyncs = 0
-
-    private suspend fun syncNow() {
-        activeSyncs++
-        _syncing.value = true
-        try {
-            Syncer.run(getApplication())
-            _state.value = loadState()
-            _status.value = prefs.lastSyncMessage
-            _lastSyncMs.value = prefs.lastSyncMs
-            com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
-            runCatching { Alerts.evaluate(getApplication()) }
-        } finally {
-            if (--activeSyncs == 0) _syncing.value = false
-        }
-    }
-
-    /** One-off messages for the snackbar ("Saved", "Deleted"). */
     /** A snackbar message, optionally with an Undo action. */
     data class UiMessage(val text: String, val undo: (() -> Unit)? = null)
 
@@ -190,6 +159,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _messages.tryEmit(UiMessage(text, undo))
     }
 
+    private fun refreshWidget() = com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
+
     // ---- the entries you repeat, and what you can spend ---------------------------------------------------------
 
     val expenseTemplates: StateFlow<List<Calc.Template>> = entries.map { Calc.templates(it, LocalDate.now(), income = false) }
@@ -197,9 +168,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val incomeTemplates: StateFlow<List<Calc.Template>> = entries.map { Calc.templates(it, LocalDate.now(), income = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val forecast: StateFlow<Calc.Forecast> = combine(_state, entries, customCategories, currentMonth, bookkeeping) { s, e, c, _, b ->
-        Calc.forecast(s, e, c, LocalDate.now(), b.first, b.second, b.third)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(loadState(), emptyList(), emptyList(), LocalDate.now()))
+    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, currentMonth, bookkeeping) { e, c, _, b ->
+        Calc.forecast(e, c, LocalDate.now(), b.first, b.second, b.third)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(emptyList(), emptyList(), LocalDate.now()))
 
     // ---- moving where a month starts and ends ------------------------------------------------------------------
 
@@ -208,7 +179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.monthStarts = b.encode()
         _bounds.value = b
         currentMonth.value = b.monthOf(LocalDate.now())
-        com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
+        refreshWidget()
     }
 
     /** Starts [month] on [date] (e.g. October from 25 September); the month before ends the day before. Returns an error, or null. */
@@ -242,39 +213,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun closeMonth(month: YearMonth, reset: Boolean, invested: Double = 0.0, splurged: Double = 0.0) {
         viewModelScope.launch {
             db.monthClosingDao().upsert(MonthClosing(month.toString(), reset, invested.coerceAtLeast(0.0), splurged.coerceAtLeast(0.0)))
-            say(if (reset) "${month.month.name.lowercase().replaceFirstChar { it.uppercase() }} closed. Starting the new month at 0" else "Carrying it over")
-            syncNow()
+            say(if (reset) "${monthName(month)} closed. Starting the new month at 0" else "Carrying it over")
         }
     }
 
-    /** Sets the monthly plan for one category. It is used at once and copied to the workbook on the next sync. */
+    /** Sets the monthly plan for one category. */
     fun setPlan(category: String, planned: Double) {
         viewModelScope.launch {
             db.planDao().upsert(PlanOverride(category, planned.coerceAtLeast(0.0)))
             say("Plan saved")
-            syncNow()
         }
     }
 
-    /**
-     * One-tap logging of a repeated entry, dated today. It is held back for a few seconds so Undo can still take it back
-     * before it is sent to the laptop.
-     */
+    /** One-tap logging of a repeated entry, dated today. Undo takes it back. */
     fun quickAdd(t: Calc.Template) {
         viewModelScope.launch {
             val e = Expense(date = LocalDate.now().toString(), category = t.category, description = t.description, amount = t.amount)
             db.expenseDao().insert(e)
-            val send = launch {
-                kotlinx.coroutines.delay(6000)
-                SyncScheduler.enqueueNow(getApplication())
-                syncNow()
-            }
+            refreshWidget()
             say("Added ${t.label}") {
-                send.cancel()
                 viewModelScope.launch {
-                    db.expenseDao().deleteUnsynced(e.id)
-                    if (db.expenseDao().get(e.id) == null) say("Removed") else say("Already saved to Excel. Tap it in Recent to delete it.")
-                    com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
+                    db.expenseDao().delete(e.id)
+                    say("Removed")
+                    refreshWidget()
                 }
             }
         }
@@ -284,54 +245,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Returns an error to show, or null when the change was made. */
     suspend fun saveEdit(entry: Entry, date: LocalDate, category: String, description: String, amount: Double): String? {
-        val local = entry.local
-        if (local != null) {
-            if (local.synced) return "This entry is just being saved to the laptop. Try again in a moment."
-            // 0 rows: a sync marked it sent in the meantime, so the edit did not land.
-            if (db.expenseDao().editUnsynced(local.id, date.toString(), category, description, amount) == 0) {
-                return "This entry was just saved to the laptop. Open it again to change it there."
-            }
-            say("Saved")
-            return null
-        }
-        val sheet = entry.sheet
-        val row = entry.row
-        if (sheet == null || row == null) return "This entry can't be changed from here."
-        val client = Syncer.connectedClient(getApplication(), force = true) ?: return "Connect to your laptop to change saved entries."
-        return try {
-            withContext(Dispatchers.IO) {
-                client.updateEntry(sheet, row, entry.date?.toString(), entry.amount, date.toString(), category, description, amount)
-            }
-            syncNow()
-            say("Entry updated")
-            null
-        } catch (e: SyncException) {
-            e.message ?: "Couldn't update the entry."
-        }
+        if (db.expenseDao().edit(entry.key, date.toString(), category, description, amount) == 0) return "This entry no longer exists."
+        say("Saved")
+        refreshWidget()
+        return null
     }
 
     suspend fun deleteEntry(entry: Entry): String? {
-        val local = entry.local
-        if (local != null) {
-            if (local.synced) return "This entry is just being saved to the laptop. Try again in a moment."
-            if (db.expenseDao().deleteUnsynced(local.id) == 0) {
-                return "This entry was just saved to the laptop. Open it again to delete it there."
-            }
-            say("Deleted")
-            return null
-        }
-        val sheet = entry.sheet
-        val row = entry.row
-        if (sheet == null || row == null) return "This entry can't be deleted from here."
-        val client = Syncer.connectedClient(getApplication(), force = true) ?: return "Connect to your laptop to delete saved entries."
-        return try {
-            withContext(Dispatchers.IO) { client.deleteEntry(sheet, row, entry.date?.toString(), entry.amount) }
-            syncNow()
-            say("Entry deleted")
-            null
-        } catch (e: SyncException) {
-            e.message ?: "Couldn't delete the entry."
-        }
+        if (db.expenseDao().delete(entry.key) == 0) return "This entry no longer exists."
+        say("Deleted")
+        refreshWidget()
+        return null
     }
 
     // ---- alerts -------------------------------------------------------------------------------------------------
@@ -366,44 +290,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addEntry(amount: Double, category: String, description: String, date: LocalDate) {
         viewModelScope.launch {
             db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description, amount = amount))
-            val what = if (category == INCOME) "Income" else "Expense"
-            say("$what saved, syncing…")
-            SyncScheduler.enqueueNow(getApplication())
-            syncNow()
-            // Ask the database, not a cached list that may not have caught up yet.
-            say(if (db.expenseDao().unsynced().isEmpty()) "$what saved and synced" else "$what saved, waiting to sync")
+            say(if (category == INCOME) "Income saved" else "Expense saved")
+            refreshWidget()
+            runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
-    /** Returns an error message to show, or null when the category was saved (it syncs to the laptop later if offline). */
-    fun addCategory(rawName: String, planned: Double): String? {
+    /** Returns an error message to show, or null when the category was saved. */
+    fun addCategory(rawName: String, planned: Double, emoji: String): String? {
         val name = rawName.trim()
         if (name.isEmpty() || name.length > 40) return "Use 1 to 40 characters"
         if (name.equals(INCOME, ignoreCase = true) || categories.value.any { it.equals(name, ignoreCase = true) }) {
             return "That category already exists"
         }
         viewModelScope.launch {
-            db.customCategoryDao().insert(CustomCategory(name, planned.coerceAtLeast(0.0)))
+            db.customCategoryDao().insert(CustomCategory(name, planned.coerceAtLeast(0.0), CategoryEmoji.clean(emoji)))
             say("Category \"$name\" added")
-            SyncScheduler.enqueueNow(getApplication())
-            syncNow()
         }
         return null
     }
 
-    fun deleteWaiting(e: Expense) {
-        viewModelScope.launch {
-            db.expenseDao().deleteUnsynced(e.id)
-            say("Deleted")
-        }
-    }
-
     /** Descriptions used before, most recent first, to offer as one-tap suggestions. */
-    fun suggestions(category: String): List<String> {
-        val local = expenses.value.filter { it.category == category }.map { it.description }
-        val server = state.value?.log?.asReversed()?.filter { it.category == category }?.map { it.description } ?: emptyList()
-        return (local + server).map { it.trim() }.filter { it.isNotBlank() }.distinct().take(5)
-    }
+    fun suggestions(category: String): List<String> =
+        entries.value.filter { it.category == category }.sortedByDescending { it.createdAt }
+            .map { it.description.trim() }.filter { it.isNotBlank() }.distinct().take(5)
 
     fun confirmPending(p: PendingSms, amount: Double, description: String, category: String) {
         viewModelScope.launch {
@@ -411,8 +321,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description, amount = amount))
             db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
             say("Expense confirmed")
-            SyncScheduler.enqueueNow(getApplication())
-            syncNow()
+            refreshWidget()
         }
     }
 
@@ -420,25 +329,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { db.pendingSmsDao().setStatus(p.key, PendingSms.DISMISSED) }
     }
 
+    /** Saves where to find BaseCamp, then checks it for a newer build of the app. */
     fun saveConnection(host: String, token: String) {
         prefs.host = host; prefs.token = token
         _host.value = prefs.host; _token.value = prefs.token
-        sync()
-    }
-
-    private val _syncEnabled = MutableStateFlow(prefs.syncEnabled)
-    val syncEnabled = _syncEnabled.asStateFlow()
-
-    fun setSyncEnabled(on: Boolean) {
-        prefs.syncEnabled = on
-        _syncEnabled.value = on
-        sync()   // switching it on syncs at once; switching it off just records the status
+        checkForUpdate()
     }
 
     fun setAutoDiscover(on: Boolean) {
         prefs.autoDiscover = on
         _autoDiscover.value = on
-        sync()
     }
 
     fun setSmsEnabled(on: Boolean) {

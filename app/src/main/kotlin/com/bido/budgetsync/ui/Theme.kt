@@ -285,11 +285,21 @@ fun CategoryTag(name: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, subtitle: String, modifier: Modifier = Modifier) {
+    EmptyState(title, subtitle, modifier) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(52.dp), tint = emptyStateTint())
+    }
+}
+
+@Composable
+fun emptyStateTint(): Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+
+@Composable
+fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
     Column(
         modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        icon()
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(

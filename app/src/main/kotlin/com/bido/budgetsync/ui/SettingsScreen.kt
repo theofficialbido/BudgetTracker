@@ -88,13 +88,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
     val update by vm.update.collectAsState()
     val checking by vm.checkingUpdate.collectAsState()
-    val syncEnabled by vm.syncEnabled.collectAsState()
     val autoDiscover by vm.autoDiscover.collectAsState()
     val smsEnabled by vm.smsEnabled.collectAsState()
     val senders by vm.senders.collectAsState()
     val found by vm.foundSenders.collectAsState()
-    val status by vm.status.collectAsState()
-    val syncing by vm.syncing.collectAsState()
     var host by remember(savedHost) { mutableStateOf(savedHost) }
     var token by remember(savedToken) { mutableStateOf(savedToken) }
 
@@ -116,17 +113,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             GradientHeader(title = "Settings", subtitle = "Budget ${installed.second}", onBack = onBack)
 
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionTitle("Laptop")
+                SectionTitle("BaseCamp")
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SwitchRow(
-                            "Sync with the laptop",
-                            "Everything works on the phone without it. Syncing keeps a copy on the laptop and feeds your morning and evening briefs.",
-                            syncEnabled,
-                        ) { vm.setSyncEnabled(it) }
-                        SwitchRow(
-                            "Find the laptop automatically",
-                            "Looks for the helper on whatever Wi-Fi you're on, so a new network or IP address doesn't stop syncing. Works when phone and laptop share a network that allows it.",
+                            "Find BaseCamp automatically",
+                            "Looks for BaseCamp on whatever Wi-Fi you're on, so a new network or IP address doesn't matter. Only used to fetch app updates; all your data stays on this phone.",
                             autoDiscover,
                         ) { vm.setAutoDiscover(it) }
                         OutlinedTextField(
@@ -138,10 +130,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             value = token, onValueChange = { token = it }, label = { Text("BaseCamp code (same as in the ToDo app)") },
                             singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
                         )
-                        Button(onClick = { vm.saveConnection(host, token) }, enabled = !syncing, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { vm.saveConnection(host, token) }, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
                             Text("Save and test connection")
                         }
-                        if (status.isNotBlank()) Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -150,7 +141,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Installed: ${installed.second} (build ${installed.first})", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Updates come from your laptop and install over this app, so your settings, token, queued entries and categories are kept.",
+                            "Updates come from BaseCamp and install over this app, so your entries, plans, categories and settings are kept.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         when (val u = update) {
@@ -175,7 +166,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            "Worked out on the phone, so they work without the laptop.",
+                            "Worked out on the phone.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         SwitchRow("Tell me when a category reaches WATCH or OVER", null, alertsCategory) { toggleAlert("category", it) }

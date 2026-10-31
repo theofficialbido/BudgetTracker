@@ -95,7 +95,6 @@ fun HomeScreen(
     onReview: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val state by vm.state.collectAsState()
     val summary by vm.summary.collectAsState()
     val forecast by vm.forecast.collectAsState()
     val bounds by vm.bounds.collectAsState()
@@ -104,9 +103,6 @@ fun HomeScreen(
     val templates by vm.expenseTemplates.collectAsState()
     val allEntries by vm.entries.collectAsState()
     val pending by vm.pending.collectAsState()
-    val status by vm.status.collectAsState()
-    val syncing by vm.syncing.collectAsState()
-    val lastSync by vm.lastSyncMs.collectAsState()
     val update by vm.update.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
     val haptics = LocalHapticFeedback.current
@@ -123,12 +119,9 @@ fun HomeScreen(
         }
     }
 
-    val waiting = allEntries.count { it.waiting }
-    // Waiting entries first, then newest by date.
+    // Newest first.
     val entries = allEntries.sortedWith(
-        compareByDescending<Entry> { it.waiting }
-            .thenByDescending { it.date ?: LocalDate.MIN }
-            .thenByDescending { it.local?.createdAt ?: (it.row?.toLong() ?: 0L) },
+        compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt },
     )
     val shown = entries.filter { filter == null || it.category.equals(filter, ignoreCase = true) }.take(40)
 
@@ -165,24 +158,12 @@ fun HomeScreen(
             }
         },
     ) { pad ->
-        val refresh = rememberPullToRefreshState()
-        PullToRefreshBox(
-            isRefreshing = syncing,
-            onRefresh = { vm.sync() },
-            state = refresh,
-            modifier = Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()),
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = refresh, isRefreshing = syncing,
-                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
-                )
-            },
-        ) {
+        Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "summary") { BalanceBanner(summary, neverSynced = state == null, onHistory, onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "summary") { BalanceBanner(summary, onHistory, onSettings, onMonthDates = { editingMonth = true }) }
 
                 pendingClose?.let { p ->
                     item(key = "close") {
@@ -231,7 +212,7 @@ fun HomeScreen(
                                     AssistChip(
                                         onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); vm.quickAdd(t) },
                                         label = { Text(t.label) },
-                                        leadingIcon = { Icon(categoryIcon(t.category), null, Modifier.size(18.dp), tint = categoryColor(t.category)) },
+                                        leadingIcon = { CategoryGlyph(t.category) },
                                         shape = CircleShape,
                                         colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surface),
                                     )
@@ -240,8 +221,6 @@ fun HomeScreen(
                         }
                     }
                 }
-
-                item(key = "sync") { SyncRow(waiting, status, lastSync, syncing, Side) { vm.sync() } }
 
                 item(key = "cat-title") {
                     Row(Side.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -327,13 +306,13 @@ fun HomeScreen(
     }
 
     if (addingCategory) {
-        AddCategoryDialog(onAdd = { name, planned -> vm.addCategory(name, planned) }, onDismiss = { addingCategory = false })
+        AddCategoryDialog(onAdd = vm::addCategory, onDismiss = { addingCategory = false })
     }
 }
 
 /** The banner: what is left to spend this month, how far through the plan you are, and the three totals. */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, neverSynced: Boolean, onHistory: () -> Unit, onSettings: () -> Unit, onMonthDates: () -> Unit) {
+private fun BalanceBanner(summary: MonthSummary, onHistory: () -> Unit, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
         title = "Budget",
         subtitle = monthLabel(summary.month),
@@ -368,10 +347,9 @@ private fun BalanceBanner(summary: MonthSummary, neverSynced: Boolean, onHistory
             Triple("Spent", money(summary.total.actual), Color.White),
             Triple("Planned", money(planned), Color.White),
         )
-        if (neverSynced && planned <= 0) {
+        if (planned <= 0) {
             Text(
-                "Set a plan in each category below, or sync once to bring your plans in from the workbook. " +
-                    "Left to spend only needs the income and spending you enter here.",
+                "Set a plan in each category below. Left to spend only needs the income and spending you enter here.",
                 color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp),
             )
         }
@@ -425,46 +403,6 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
     }
 }
 
-private const val FRESH_SYNC_MS = 20 * 60 * 1000L
-
-@Composable
-private fun SyncRow(waiting: Int, status: String, lastSync: Long, syncing: Boolean, modifier: Modifier = Modifier, onSync: () -> Unit) {
-    // "Synced" is only true for a little while: the saved message says nothing about the laptop being there now.
-    val fresh = lastSync > 0 && System.currentTimeMillis() - lastSync < FRESH_SYNC_MS
-    val ok = waiting == 0 && status.startsWith("Synced") && fresh
-    val stale = waiting == 0 && status.startsWith("Synced") && !fresh
-    val dot = when {
-        syncing -> MaterialTheme.colorScheme.outline
-        ok -> incomeColor()
-        waiting > 0 || stale -> statusColor("WATCH")
-        else -> statusColor("OVER")
-    }
-    AppCard(modifier.animateContentSize()) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        syncing -> "Syncing…"
-                        waiting > 0 -> "$waiting waiting to sync. $status"
-                        stale -> "Laptop not checked recently. Tap Sync now to confirm."
-                        else -> status.ifBlank { "Not synced yet" }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (lastSync > 0) {
-                    Text(
-                        "Last synced " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastSync)),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            TextButton(onClick = onSync, enabled = !syncing) { Text("Sync now") }
-        }
-    }
-}
-
 @Composable
 private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val color = statusColor(t.status)
@@ -495,7 +433,7 @@ fun IconBadge(category: String) {
     Box(
         Modifier.size(40.dp).clip(CircleShape).background(color.copy(alpha = 0.15f)),
         contentAlignment = Alignment.Center,
-    ) { Icon(categoryIcon(category), null, tint = color) }
+    ) { CategoryGlyph(category, 24.dp, color) }
 }
 
 @Composable
@@ -508,9 +446,6 @@ fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
                 Text(e.description.ifBlank { e.category }, maxLines = 1, fontSize = 16.sp)
                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     CategoryTag(e.category, Modifier.widthIn(max = 150.dp))
-                    if (e.waiting) {
-                        Text("  waiting to sync", fontSize = 12.sp, color = statusColor("WATCH"), maxLines = 1)
-                    }
                 }
             }
             Text(

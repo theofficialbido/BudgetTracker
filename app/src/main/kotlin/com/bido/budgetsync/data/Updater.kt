@@ -8,7 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** The build published on the laptop. */
+/** The build published on BaseCamp. */
 data class UpdateInfo(val versionCode: Long, val versionName: String)
 
 sealed interface UpdateCheck {
@@ -18,7 +18,7 @@ sealed interface UpdateCheck {
 }
 
 /**
- * Updates the app from the laptop. The published APK has the same package name and signing key and a higher versionCode,
+ * Updates the app from BaseCamp. The published APK has the same package name and signing key and a higher versionCode,
  * so Android installs it over the current app and keeps everything: settings, pairing token, queued entries, categories.
  */
 object Updater {
@@ -27,13 +27,13 @@ object Updater {
     fun installedVersion(context: Context): Pair<Long, String> = SelfUpdater.installed(context)
 
     suspend fun check(context: Context): UpdateCheck {
-        val client = Syncer.connectedClient(context) ?: return UpdateCheck.Failed("Laptop not reachable on this network")
+        val client = BaseCampLink.connectedClient(context) ?: return UpdateCheck.Failed("BaseCamp not reachable on this network")
         val (installedCode, installedName) = installedVersion(context)
         return try {
             val (code, name) = withContext(Dispatchers.IO) { client.fetchVersion() }
             if (code > installedCode) UpdateCheck.Available(UpdateInfo(code, name)) else UpdateCheck.UpToDate("$installedName (build $installedCode)")
-        } catch (e: SyncException) {
-            UpdateCheck.Failed(if (e.message?.contains("404") == true) "No update published on the laptop yet" else e.message ?: "Update check failed")
+        } catch (e: LinkException) {
+            UpdateCheck.Failed(if (e.message?.contains("404") == true) "No update published on BaseCamp yet" else e.message ?: "Update check failed")
         } catch (e: Exception) {
             UpdateCheck.Failed("Update check failed")
         }
@@ -51,11 +51,11 @@ object Updater {
 
     /** Downloads the published APK and hands it to Android's installer. Returns an error message, or null on success. */
     suspend fun downloadAndInstall(context: Context): String? {
-        val client = Syncer.connectedClient(context) ?: return "Laptop not reachable on this network"
+        val client = BaseCampLink.connectedClient(context) ?: return "BaseCamp not reachable on this network"
         val file = File(context.cacheDir, FILE)
         try {
             withContext(Dispatchers.IO) { client.downloadApk(file) }
-        } catch (e: SyncException) {
+        } catch (e: LinkException) {
             return e.message ?: "Download failed"
         } catch (e: Exception) {
             return "Download failed"

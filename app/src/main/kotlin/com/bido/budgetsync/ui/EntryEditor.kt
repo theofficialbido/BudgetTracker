@@ -58,8 +58,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * Change or delete one entry. Entries still waiting to sync change on the phone at once; entries already in
- * Budget.xlsx are changed there through the laptop, which refuses if the row was changed in Excel meanwhile.
+ * Change or delete one entry.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -121,7 +120,7 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                     categories.forEach { c ->
                         FilterChip(
                             selected = c.equals(category, true), onClick = { category = c }, label = { Text(c) },
-                            leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(18.dp), tint = categoryColor(c)) },
+                            leadingIcon = { CategoryGlyph(c) },
                         )
                     }
                 }
@@ -133,12 +132,6 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                 leadingIcon = { Icon(Icons.Default.CalendarMonth, null, Modifier.size(18.dp)) },
                 label = { Text(date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH))) },
             )
-            if (entry.local == null) {
-                Text(
-                    "This entry is already in Budget.xlsx. Changes are made there through your laptop.",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = { run { vm.saveEdit(entry, date, if (income) MainViewModel.INCOME else category, description.trim(), value!!) } },
@@ -163,8 +156,7 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
             title = { Text("Delete this entry?") },
             text = {
                 Text(
-                    "${entry.description.ifBlank { entry.category }}, ${moneyPrecise(entry.amount)} EGP." +
-                        if (entry.local == null) " It will be removed from Budget.xlsx." else " It hasn't been saved to Excel yet, so it is removed completely.",
+                    "${entry.description.ifBlank { entry.category }}, ${moneyPrecise(entry.amount)} EGP. It is removed completely.",
                 )
             },
             confirmButton = {

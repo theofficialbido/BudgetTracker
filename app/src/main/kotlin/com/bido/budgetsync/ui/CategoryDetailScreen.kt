@@ -65,7 +65,6 @@ private data class Group(val label: String, val entries: List<Entry>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<String>, initialMonth: String?, onBack: () -> Unit) {
-    val state by vm.state.collectAsState()
     val allEntries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
     var editing by remember { mutableStateOf<Entry?>(null) }
@@ -79,14 +78,14 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
     val plans by vm.plans.collectAsState()
     val closings by vm.closings.collectAsState()
     var changingPlan by remember { mutableStateOf(false) }
-    val summary = remember(state, allEntries, custom, month, plans, closings, bounds) {
-        Calc.summarize(state, allEntries, custom, month, plans, closings, bounds)
+    val summary = remember(allEntries, custom, month, plans, closings, bounds) {
+        Calc.summarize(allEntries, custom, month, plans, closings, bounds)
     }
     val line = summary.categories.firstOrNull { it.name.equals(category, ignoreCase = true) }
     val items = remember(allEntries, category, month, bounds) {
         allEntries
             .filter { it.category.equals(category, ignoreCase = true) && it.date?.let { d -> bounds.monthOf(d) } == month }
-            .sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.local?.createdAt ?: (it.key.drop(2).toLongOrNull() ?: 0L) })
+            .sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt })
     }
     val total = items.sumOf { it.amount }
     val groups = remember(items) {
@@ -164,7 +163,7 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
 
             if (items.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(categoryIcon(category), "Nothing here", "Nothing in $category in ${monthLabel(month)}.")
+                    EmptyState("Nothing here", "Nothing in $category in ${monthLabel(month)}.") { CategoryGlyph(category, 52.dp, emptyStateTint()) }
                 }
             } else {
                 item(key = "where-title") { SectionTitle("Where it went", Side) }
@@ -233,7 +232,7 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "Used for this category's progress and alerts. It is copied to Budget.xlsx for your briefs on the next sync.",
+                        "Used for this category's progress and alerts.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

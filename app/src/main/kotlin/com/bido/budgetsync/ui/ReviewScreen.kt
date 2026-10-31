@@ -131,7 +131,7 @@ private fun PendingCard(
                 categories.forEach { c ->
                     FilterChip(
                         selected = c == category, onClick = { category = c }, label = { Text(c) },
-                        leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(18.dp), tint = categoryColor(c)) },
+                        leadingIcon = { CategoryGlyph(c) },
                     )
                 }
             }

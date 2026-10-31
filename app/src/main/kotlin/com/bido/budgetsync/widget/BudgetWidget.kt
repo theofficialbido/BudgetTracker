@@ -12,7 +12,6 @@ import com.bido.budgetsync.R
 import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.Prefs
-import com.bido.budgetsync.data.ServerState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +36,7 @@ class BudgetWidget : AppWidgetProvider() {
     }
 
     companion object {
-        /** Redraws every placed widget, for example after a sync or a new entry. */
+        /** Redraws every placed widget, for example after a new entry. */
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, BudgetWidget::class.java))
@@ -58,21 +57,17 @@ class BudgetWidget : AppWidgetProvider() {
         }
 
         private suspend fun build(context: Context): RemoteViews {
+            com.bido.budgetsync.data.LegacyImport.run(context)
             val prefs = Prefs(context)
             val db = AppDatabase.get(context)
-            val state = prefs.cachedState?.let { runCatching { ServerState.fromJson(it) }.getOrNull() }
-            val entries = Calc.entries(state, db.expenseDao().notInCacheNow())
+            val entries = Calc.entries(db.expenseDao().allNow())
             val summary = Calc.summarize(
-                state, entries, db.customCategoryDao().allNow(), prefs.monthBounds.monthOf(java.time.LocalDate.now()),
-                Calc.planMap(db.planDao().allNow()), Calc.mergeClosings(state, db.monthClosingDao().allNow()), prefs.monthBounds,
+                entries, db.customCategoryDao().allNow(), prefs.monthBounds.monthOf(java.time.LocalDate.now()),
+                Calc.planMap(db.planDao().allNow()), Calc.closings(db.monthClosingDao().allNow()), prefs.monthBounds,
             )
-            val waiting = entries.count { it.waiting }
             return RemoteViews(context.packageName, R.layout.widget_budget).apply {
                 setTextViewText(R.id.widget_left, String.format(Locale.US, "%,.0f EGP", summary.left))
-                setTextViewText(
-                    R.id.widget_sub,
-                    "left to spend" + if (waiting > 0) " · $waiting waiting to sync" else "",
-                )
+                setTextViewText(R.id.widget_sub, "left to spend")
                 setOnClickPendingIntent(R.id.widget_root, open(context, null, 10))
                 setOnClickPendingIntent(R.id.widget_add_expense, open(context, "expense", 11))
                 setOnClickPendingIntent(R.id.widget_add_income, open(context, "income", 12))

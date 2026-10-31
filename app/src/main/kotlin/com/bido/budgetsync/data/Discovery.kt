@@ -19,8 +19,8 @@ import java.net.Socket
 import kotlin.coroutines.resume
 
 /**
- * Finds the laptop helper on the current network: first by its "_budgetsync._tcp" announcement (mDNS / Bonjour), and when
- * that is silent, by looking for the helper's port on the phone's own small private network. mDNS often does not work over
+ * Finds BaseCamp on the current network: first by its "_budgetsync._tcp" announcement (mDNS / Bonjour), and when
+ * that is silent, by looking for BaseCamp's port on the phone's own small private network. mDNS often does not work over
  * a phone's hotspot, but a laptop joined to it is always in the same /24 as the phone.
  */
 object Discovery {

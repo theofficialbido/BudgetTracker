@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "BudgetSync"
-include(":contract", ":helper", ":app")
+include(":app")
