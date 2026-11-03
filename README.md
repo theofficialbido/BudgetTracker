@@ -10,7 +10,7 @@ BaseCamp, the Windows app that also serves the ToDo app, is used for one thing o
 
 - Log expenses and income in a couple of taps, with quick-add chips for what you repeat.
 - Totals, statuses, daily allowance and forecast are worked out on the phone.
-- Edit or delete any entry, add your own categories with an emoji of your choice, set a plan per category, see where each category's money went, and browse past months.
+- Edit or delete any entry, add your own categories, change any category's name and emoji, set a plan per category, see where each category's money went, and browse past months.
 - **Month dates:** a month can start early (e.g. October from 25 September) or end early (October on the 27th, so November starts on the 28th). The month keeps its name and its statistics; only the days it covers change. Use the calendar button on Home.
 - Bank SMS detection with a review screen, a home-screen widget, launcher shortcuts, optional alerts and an evening reminder.
 

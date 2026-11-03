@@ -1,5 +1,6 @@
 package com.bido.budgetsync.ui
 
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +41,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.Amounts
+import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategoryEmoji
 import java.time.LocalDate
 import java.time.YearMonth
@@ -54,21 +59,51 @@ import java.util.Locale
 fun monthLabel(month: YearMonth): String = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
 
 /** Name, optional monthly plan and optional emoji for a new category. [onAdd] returns an error to show, or null when it was accepted. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddCategoryDialog(onAdd: (name: String, planned: Double, emoji: String) -> String?, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var planned by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("") }
+    CategoryDialog("New category", "Add", "It counts toward your totals.", onSave = onAdd, onDismiss = onDismiss)
+}
+
+/** Changes a category's name, monthly plan and emoji. [onSave] returns an error to show, or null when it was accepted. */
+@Composable
+fun EditCategoryDialog(
+    category: String, planned: Double,
+    onSave: (name: String, planned: Double, emoji: String) -> String?, onDismiss: () -> Unit,
+) {
+    val locked = category.equals(Calc.OTHER, ignoreCase = true)
+    CategoryDialog(
+        title = "Edit category", confirm = "Save",
+        note = if (locked) "${Calc.OTHER} keeps its name because it collects entries whose category no longer exists."
+        else "A new name also applies to all of this category's past entries.",
+        initialName = category, nameLocked = locked,
+        initialPlanned = if (planned > 0) java.math.BigDecimal.valueOf(planned).stripTrailingZeros().toPlainString() else "",
+        initialEmoji = LocalCategoryEmojis.current[category.trim().lowercase()] ?: "",
+        onSave = onSave, onDismiss = onDismiss,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryDialog(
+    title: String, confirm: String, note: String,
+    initialName: String = "", nameLocked: Boolean = false, initialPlanned: String = "", initialEmoji: String = "",
+    onSave: (name: String, planned: Double, emoji: String) -> String?, onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var planned by remember { mutableStateOf(initialPlanned) }
+    var emoji by remember { mutableStateOf(initialEmoji) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New category") },
+        title = { Text(title) },
         text = {
+            // This dialog is tall, so it has to shrink and scroll when the keyboard opens rather than sit behind it.
+            val view = LocalView.current
+            SideEffect { (view.parent as? DialogWindowProvider)?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it; error = null }, label = { Text("Name") },
-                    singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } },
+                    enabled = !nameLocked, singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -98,16 +133,16 @@ fun AddCategoryDialog(onAdd: (name: String, planned: Double, emoji: String) -> S
                     }
                 }
                 Text(
-                    "It counts toward your totals.",
+                    note,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val result = onAdd(name, Amounts.parse(planned) ?: 0.0, emoji)
+                val result = onSave(name, Amounts.parse(planned) ?: 0.0, emoji)
                 if (result == null) onDismiss() else error = result
-            }) { Text("Add") }
+            }) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

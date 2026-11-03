@@ -106,8 +106,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         Column(
             Modifier
                 .padding(bottom = pad.calculateBottomPadding())
-                .verticalScroll(rememberScrollState())
-                .imePadding(),
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             GradientHeader(title = "Settings", subtitle = "Budget ${installed.second}", onBack = onBack)

@@ -90,8 +90,8 @@ fun AddExpenseScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding(),
         ) {
             GradientHeader(

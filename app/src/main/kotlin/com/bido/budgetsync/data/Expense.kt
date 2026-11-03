@@ -31,10 +31,14 @@ data class PlanOverride(
     val planned: Double,
 )
 
-/** A category the user added on the phone. */
+/**
+ * A category the user added on the phone, or the details changed on a built-in one. A row named after a built-in category
+ * only adds its emoji; [replaces] holds the built-in name when that category was renamed to this one.
+ */
 @Entity(tableName = "custom_categories")
 data class CustomCategory(
     @PrimaryKey val name: String,
     val planned: Double = 0.0,
     val emoji: String = "",    // empty: the standard category icon
+    val replaces: String = "",
 )

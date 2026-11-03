@@ -3,6 +3,7 @@ package com.bido.budgetsync
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.Calc
@@ -299,15 +300,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Returns an error message to show, or null when the category was saved. */
     fun addCategory(rawName: String, planned: Double, emoji: String): String? {
         val name = rawName.trim()
-        if (name.isEmpty() || name.length > 40) return "Use 1 to 40 characters"
-        if (name.equals(INCOME, ignoreCase = true) || categories.value.any { it.equals(name, ignoreCase = true) }) {
-            return "That category already exists"
-        }
+        nameError(name)?.let { return it }
         viewModelScope.launch {
             db.customCategoryDao().insert(CustomCategory(name, planned.coerceAtLeast(0.0), CategoryEmoji.clean(emoji)))
             say("Category \"$name\" added")
         }
         return null
+    }
+
+    /** Changes a category's name, plan and emoji. A new name carries its entries and plan with it. Returns an error to show, or null. */
+    fun editCategory(oldName: String, rawName: String, planned: Double, emoji: String): String? {
+        val name = rawName.trim()
+        nameError(name, except = oldName)?.let { return it }
+        val renamed = name != oldName
+        if (renamed && oldName.equals(Calc.OTHER, ignoreCase = true)) return "${Calc.OTHER} keeps its name"
+        val plan = planned.coerceAtLeast(0.0)
+        viewModelScope.launch {
+            db.withTransaction {
+                val row = db.customCategoryDao().find(oldName)
+                db.customCategoryDao().delete(oldName)
+                db.customCategoryDao().insert(Calc.editedRow(oldName, row, name, plan, CategoryEmoji.clean(emoji)))
+                if (renamed) {
+                    db.expenseDao().renameCategory(oldName, name)
+                    db.planDao().rename(oldName, name)
+                }
+                db.planDao().upsert(PlanOverride(name, plan))
+            }
+            say("Category saved")
+            refreshWidget()
+            // alerts remember categories by name, so a new name must not count as a new warning
+            if (renamed) runCatching { Alerts.snapshot(getApplication()) }
+        }
+        return null
+    }
+
+    private fun nameError(name: String, except: String? = null): String? = when {
+        name.isEmpty() || name.length > 40 -> "Use 1 to 40 characters"
+        name.equals(INCOME, ignoreCase = true) -> "That category already exists"
+        categories.value.any { it.equals(name, ignoreCase = true) && !it.equals(except, ignoreCase = true) } -> "That category already exists"
+        else -> null
     }
 
     /** Descriptions used before, most recent first, to offer as one-tap suggestions. */

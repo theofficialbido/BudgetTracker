@@ -46,7 +46,9 @@ object Calc {
     const val INCOME = "Income"
     const val WATCH_AT = 0.8
     const val OVER_AT = 1.0
-    val DEFAULT_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", "Other")
+    /** Catches entries whose category no longer exists, so it always keeps this name. */
+    const val OTHER = "Other"
+    val DEFAULT_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", OTHER)
 
     fun entries(local: List<Expense>): List<Entry> =
         local.map { Entry(it.id, parse(it.date), it.category, it.description, it.amount, it.createdAt) }
@@ -57,9 +59,18 @@ object Calc {
 
     fun planMap(plans: List<PlanOverride>): Map<String, Double> = plans.associate { it.name to it.planned }
 
+    /** The built-in categories that still have their own name. */
+    private fun builtIn(custom: List<CustomCategory>) = DEFAULT_CATEGORIES.filter { d -> custom.none { it.replaces.equals(d, true) } }
+
+    /** The row to store when the category [old], stored as [row] if at all, is edited. A renamed built-in stays replaced until it gets its name back. */
+    fun editedRow(old: String, row: CustomCategory?, name: String, planned: Double, emoji: String): CustomCategory {
+        val builtIn = row?.replaces?.ifEmpty { null } ?: DEFAULT_CATEGORIES.firstOrNull { it.equals(old, true) } ?: ""
+        return CustomCategory(name, planned, emoji, if (builtIn == name) "" else builtIn)
+    }
+
     /** All category names to offer: the defaults, then the ones made on the phone. */
     fun categoryNames(custom: List<CustomCategory>): List<String> {
-        val names = ArrayList<String>(DEFAULT_CATEGORIES)
+        val names = ArrayList<String>(builtIn(custom))
         custom.forEach { c -> if (names.none { it.equals(c.name, true) }) names += c.name }
         return names
     }
@@ -77,7 +88,7 @@ object Calc {
         val over = OVER_AT
         val byName = plans.mapKeys { it.key.lowercase() }
         fun planned(name: String) = byName[name.lowercase()] ?: 0.0
-        val base = DEFAULT_CATEGORIES.map { it to planned(it) }
+        val base = builtIn(custom).map { it to planned(it) }
         val added = custom
             .filter { c -> base.none { it.first.equals(c.name, true) } }
             .map { it.name to (byName[it.name.lowercase()] ?: it.planned) }

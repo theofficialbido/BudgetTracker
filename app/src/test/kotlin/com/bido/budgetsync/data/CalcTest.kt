@@ -143,6 +143,34 @@ class CalcTest {
         assertEquals(mapOf("books" to "📚"), map)
     }
 
+    @Test fun aRenamedBuiltInCategoryTakesTheOldOnesPlace() {
+        val row = Calc.editedRow("Breakfast", null, "Morning", 100.0, "🍳")
+        assertEquals(CustomCategory("Morning", 100.0, "🍳", replaces = "Breakfast"), row)
+        val sum = summarize(listOf(e("2026-09-30", "Morning", 40.0)), listOf(row))
+        assertEquals(listOf("Claude subscription", "Going out", "Other", "Morning"), sum.categories.map { it.name })
+        assertEquals(listOf("Claude subscription", "Going out", "Other", "Morning"), Calc.categoryNames(listOf(row)))
+        assertEquals(40.0, sum.categories.first { it.name == "Morning" }.actual, 0.001)
+    }
+
+    @Test fun aBuiltInCategoryGetsItsPlaceBackWithItsOldName() {
+        val renamed = CustomCategory("Morning", 0.0, replaces = "Breakfast")
+        val row = Calc.editedRow("Morning", renamed, "Brunch", 0.0, "")
+        assertEquals("Breakfast", row.replaces)
+        val back = Calc.editedRow("Brunch", row, "Breakfast", 0.0, "🍳")
+        assertEquals(CustomCategory("Breakfast", 0.0, "🍳"), back)
+        assertEquals(Calc.DEFAULT_CATEGORIES, Calc.categoryNames(listOf(back)))
+    }
+
+    @Test fun anEmojiOnABuiltInCategoryLeavesItInPlace() {
+        val row = Calc.editedRow("Other", null, "Other", 0.0, "📦")
+        assertEquals(Calc.DEFAULT_CATEGORIES, Calc.categoryNames(listOf(row)))
+        assertEquals(mapOf("other" to "📦"), Calc.emojiMap(listOf(row)))
+    }
+
+    @Test fun editingAnAddedCategoryReplacesNothing() {
+        assertEquals("", Calc.editedRow("Books", CustomCategory("Books"), "Novels", 0.0, "").replaces)
+    }
+
     @Test fun worksWithNoPlansAtAll() {
         val sum = summarize(listOf(e("2026-09-30", "Breakfast", 40.0)), plans = emptyMap())
         assertEquals(4, sum.categories.size)

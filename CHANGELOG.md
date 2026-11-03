@@ -5,6 +5,10 @@
 ### Added
 - **Month dates:** start a month early or end it early (Home, calendar button). The month keeps its name and statistics; the neighbouring month picks up the days.
 - **Emoji for new categories:** when adding a category, tap an emoji or type any other from the keyboard. It replaces the category's icon on every screen. Categories you already have keep their icon.
+- **Edit any category:** open a category and tap the pencil to change its name, plan or emoji. A new name carries its past entries and plan with it. Other keeps its name because it collects entries whose category no longer exists.
+
+### Fixed
+- The keyboard no longer covers what you are typing. Add, Settings, the entry editor and the category dialog now move up with it.
 
 ### Changed
 - **The app no longer uses Budget.xlsx.** Entries, plans, categories and month-end decisions live on the phone only. On the first launch after updating, the last cached copy of the workbook is imported once so history is kept.

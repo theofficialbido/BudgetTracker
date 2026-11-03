@@ -37,6 +37,9 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET date = :date, category = :category, description = :description, amount = :amount WHERE id = :id")
     suspend fun edit(id: String, date: String, category: String, description: String, amount: Double): Int
 
+    @Query("UPDATE expenses SET category = :to WHERE category = :from COLLATE NOCASE")
+    suspend fun renameCategory(from: String, to: String)
+
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun delete(id: String): Int
 }
@@ -51,6 +54,12 @@ interface CustomCategoryDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(category: CustomCategory): Long
+
+    @Query("SELECT * FROM custom_categories WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun find(name: String): CustomCategory?
+
+    @Query("DELETE FROM custom_categories WHERE name = :name COLLATE NOCASE")
+    suspend fun delete(name: String)
 }
 
 @Dao
@@ -81,6 +90,9 @@ interface PlanDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(plan: PlanOverride)
+
+    @Query("UPDATE OR REPLACE plans SET name = :to WHERE name = :from COLLATE NOCASE")
+    suspend fun rename(from: String, to: String)
 }
 
 @Dao
@@ -110,7 +122,7 @@ abstract class PendingSmsDao {
 
 @Database(
     entities = [Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -122,6 +134,13 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        /** Lets a built-in category be renamed; every category keeps its current name. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE custom_categories ADD COLUMN replaces TEXT NOT NULL DEFAULT ''")
+            }
+        }
 
         /** Lets a category have an emoji; categories already saved keep their standard icon. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
@@ -192,7 +211,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "budgetsync.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build().also { instance = it }
         }
     }

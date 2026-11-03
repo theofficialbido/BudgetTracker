@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
@@ -64,7 +65,10 @@ private data class Group(val label: String, val entries: List<Entry>) {
 /** Tap a category on Home to land here: where the money in it went, grouped by what it was spent on, then every entry. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<String>, initialMonth: String?, onBack: () -> Unit) {
+fun CategoryDetailScreen(
+    vm: MainViewModel, category: String, categories: List<String>, initialMonth: String?,
+    onRenamed: (String) -> Unit, onBack: () -> Unit,
+) {
     val allEntries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
     var editing by remember { mutableStateOf<Entry?>(null) }
@@ -78,6 +82,7 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
     val plans by vm.plans.collectAsState()
     val closings by vm.closings.collectAsState()
     var changingPlan by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf(false) }
     val summary = remember(allEntries, custom, month, plans, closings, bounds) {
         Calc.summarize(allEntries, custom, month, plans, closings, bounds)
     }
@@ -102,7 +107,10 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
-                GradientHeader(title = category, subtitle = if (isIncome) "Income" else "Category", onBack = onBack) {
+                GradientHeader(
+                    title = category, subtitle = if (isIncome) "Income" else "Category", onBack = onBack,
+                    actions = { if (line != null) HeaderAction(Icons.Default.Edit, "Edit category") { editingCategory = true } },
+                ) {
                     // Month switcher, white on the banner.
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp).background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)),
@@ -216,6 +224,16 @@ fun CategoryDetailScreen(vm: MainViewModel, category: String, categories: List<S
     }
 
     editing?.let { EntryEditor(vm, it, categories, onDismiss = { editing = null }) }
+
+    if (editingCategory && line != null) {
+        EditCategoryDialog(
+            line.name, line.planned,
+            onSave = { name, planned, emoji ->
+                vm.editCategory(line.name, name, planned, emoji).also { error -> if (error == null) onRenamed(name.trim()) }
+            },
+            onDismiss = { editingCategory = false },
+        )
+    }
 
     if (changingPlan && line != null) {
         var text by remember(line.name) { mutableStateOf(java.math.BigDecimal.valueOf(line.planned).stripTrailingZeros().toPlainString()) }

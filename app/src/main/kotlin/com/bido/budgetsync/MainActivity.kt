@@ -100,6 +100,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
             )
             Screen.CATEGORY -> CategoryDetailScreen(
                 vm, selectedCategory, categories = categories, initialMonth = selectedMonth.ifBlank { null },
+                onRenamed = { selectedCategory = it },
                 onBack = { screen = if (selectedMonth.isBlank()) Screen.HOME else Screen.HISTORY },
             )
             Screen.HISTORY -> HistoryScreen(
