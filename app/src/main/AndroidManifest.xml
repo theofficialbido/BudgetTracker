@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
+    <permission
+        android:name="com.bido.permission.ASSISTANT"
+        android:label="Personal assistant access"
+        android:protectionLevel="signature" />
+
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
@@ -72,6 +77,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name=".assistant.AssistantProvider"
+            android:authorities="com.bido.budgetsync.assistant"
+            android:exported="true"
+            android:permission="com.bido.permission.ASSISTANT" />
 
         <receiver
             android:name=".sms.SmsReceiver"

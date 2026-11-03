@@ -1,0 +1,89 @@
+package com.bido.budgetsync.assistant
+
+import com.bido.budgetsync.data.Calc
+import com.bido.budgetsync.data.CustomCategory
+import com.bido.budgetsync.data.Expense
+import com.bido.budgetsync.data.MonthSummary
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** Pure validation and JSON shaping for [AssistantProvider]; nothing here touches Android, so it is unit-tested on the JVM. */
+object AssistantApi {
+    const val MAX_RECENT = 100
+    const val DEFAULT_RECENT = 10
+
+    /** A validated request to add an entry. */
+    data class NewEntry(val date: LocalDate, val category: String, val description: String, val amount: Double)
+
+    sealed class Parsed {
+        data class Ok(val entry: NewEntry) : Parsed()
+        data class Error(val message: String) : Parsed()
+    }
+
+    /** Names the app offers: defaults and custom categories, then Income. */
+    fun validNames(custom: List<CustomCategory>): List<String> = Calc.categoryNames(custom) + Calc.INCOME
+
+    fun parseMonth(raw: String?, default: YearMonth): YearMonth? =
+        if (raw.isNullOrBlank()) default else runCatching { YearMonth.parse(raw.trim()) }.getOrNull()
+
+    fun parseCount(raw: Any?): Int = (toDouble(raw)?.toInt() ?: DEFAULT_RECENT).coerceIn(1, MAX_RECENT)
+
+    /** Accepts numbers or numeric strings, since callers may send either in a Bundle. */
+    fun toDouble(raw: Any?): Double? = when (raw) {
+        is Number -> raw.toDouble()
+        is String -> raw.trim().toDoubleOrNull()
+        else -> null
+    }?.takeIf { it.isFinite() }
+
+    fun parseAdd(
+        dateRaw: String?, categoryRaw: String?, descriptionRaw: String?, amountRaw: Any?,
+        custom: List<CustomCategory>, today: LocalDate,
+    ): Parsed {
+        val names = validNames(custom)
+        val wanted = categoryRaw?.trim().orEmpty()
+        if (wanted.isEmpty()) return Parsed.Error("category is required. Valid categories: ${names.joinToString(", ")}")
+        val category = names.firstOrNull { it.equals(wanted, ignoreCase = true) }
+            ?: return Parsed.Error("unknown category \"$wanted\". Valid categories: ${names.joinToString(", ")}")
+        val amount = toDouble(amountRaw) ?: return Parsed.Error("amount is required and must be a number")
+        if (amount <= 0.0) return Parsed.Error("amount must be greater than 0")
+        val date = if (dateRaw.isNullOrBlank()) today else runCatching { LocalDate.parse(dateRaw.trim()) }.getOrNull()
+            ?: return Parsed.Error("date must be yyyy-MM-dd")
+        return Parsed.Ok(NewEntry(date, category, descriptionRaw?.trim().orEmpty(), amount))
+    }
+
+    /** [summary] must be the effective summary (plans applied) so planned amounts match the app. */
+    fun categoriesJson(summary: MonthSummary, emojis: Map<String, String>): JSONArray = JSONArray().apply {
+        summary.categories.forEach { put(categoryObj(it.name, emojis, it.planned, false)) }
+        put(categoryObj(Calc.INCOME, emojis, 0.0, true))
+    }
+
+    private fun categoryObj(name: String, emojis: Map<String, String>, planned: Double, income: Boolean) = JSONObject()
+        .put("name", name).put("emoji", emojis[name.lowercase()] ?: "").put("planned", planned).put("isIncome", income)
+
+    /** Numbers are the ones the Home screen shows: spent and planned are the totals, remaining is plan minus spent. */
+    fun monthSummaryJson(summary: MonthSummary, emojis: Map<String, String>): JSONObject = JSONObject()
+        .put("month", summary.month.toString())
+        .put("income", summary.incomeReceived)
+        .put("spent", summary.total.actual)
+        .put("planned", summary.total.planned)
+        .put("remaining", summary.total.planned - summary.total.actual)
+        .put("categories", JSONArray().apply {
+            summary.categories.forEach {
+                put(
+                    JSONObject().put("name", it.name).put("emoji", emojis[it.name.lowercase()] ?: "")
+                        .put("planned", it.planned).put("spent", it.actual).put("remaining", it.planned - it.actual)
+                )
+            }
+        })
+
+    fun recentJson(all: List<Expense>, n: Int): JSONArray = JSONArray().apply {
+        all.sortedByDescending { it.createdAt }.take(n).forEach {
+            put(
+                JSONObject().put("id", it.id).put("date", it.date).put("category", it.category)
+                    .put("description", it.description).put("amount", it.amount)
+            )
+        }
+    }
+}

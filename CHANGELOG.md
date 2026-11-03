@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14
+
+### Added
+- Assistant API for Jarvis (signature-protected): lets the Jarvis app read categories, month summaries and recent entries, and add expenses.
+
 ## 1.13
 
 ### Added
