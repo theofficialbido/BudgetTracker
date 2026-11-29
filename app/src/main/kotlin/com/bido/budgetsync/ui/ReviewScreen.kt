@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.MaterialTheme
@@ -67,12 +68,12 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
             item(key = "header") {
                 GradientHeader(
                     title = "To review",
-                    subtitle = if (pending.isEmpty()) "All caught up" else "${pending.size} bank message${if (pending.size == 1) "" else "s"} detected",
+                    subtitle = reviewSubtitle(pending),
                     onBack = onBack,
                 )
             }
             if (pending.isEmpty()) {
-                item(key = "empty") { EmptyState(Icons.Default.MarkEmailRead, "Nothing to review", "Spending found in bank SMS shows up here.") }
+                item(key = "empty") { EmptyState(Icons.Default.MarkEmailRead, "Nothing to review", "Spending and incoming money found in bank SMS show up here.") }
             }
             items(pending, key = { it.key }) { p ->
                 PendingCard(
@@ -96,18 +97,22 @@ private fun PendingCard(
     modifier: Modifier = Modifier,
 ) {
     var amount by remember(p.key) { mutableStateOf(java.math.BigDecimal.valueOf(p.amount).stripTrailingZeros().toPlainString()) }
-    var description by remember(p.key) { mutableStateOf(p.merchant) }
-    // Bank messages are mostly unplanned spending, so start on "Other" rather than whatever category was added last.
-    var category by remember(p.key) { mutableStateOf(categories.firstOrNull { it == "Other" } ?: categories.firstOrNull() ?: "Other") }
+    var description by remember(p.key) { mutableStateOf(if (p.incoming) incomingDescription(p) else p.merchant) }
+    // Incoming money is always income. Spending messages are mostly unplanned, so they start on "Other" rather than
+    // whatever category was added last.
+    var category by remember(p.key) {
+        mutableStateOf(if (p.incoming) MainViewModel.INCOME else categories.firstOrNull { it == "Other" } ?: categories.firstOrNull() ?: "Other")
+    }
+    val accent = if (p.incoming) categoryColor(MainViewModel.INCOME) else MaterialTheme.colorScheme.tertiary
     val value = Amounts.parse(amount)
 
     AppCard(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)),
+                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Sms, null, tint = MaterialTheme.colorScheme.tertiary) }
+                ) { Icon(if (p.incoming) Icons.Default.Payments else Icons.Default.Sms, null, tint = accent) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.sender, fontWeight = FontWeight.SemiBold)
@@ -116,7 +121,10 @@ private fun PendingCard(
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(moneyPrecise(p.amount), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(
+                    (if (p.incoming) "+" else "") + moneyPrecise(p.amount), fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                    color = if (p.incoming) accent else MaterialTheme.colorScheme.onSurface,
+                )
             }
             OutlinedTextField(
                 value = amount, onValueChange = { amount = Amounts.clean(it) }, label = { Text("Amount (EGP)") },
@@ -124,24 +132,50 @@ private fun PendingCard(
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                value = description, onValueChange = { description = it }, label = { Text("What was it?") },
+                value = description, onValueChange = { description = it }, label = { Text(if (p.incoming) "Where is it from?" else "What was it?") },
                 singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.forEach { c ->
-                    FilterChip(
-                        selected = c == category, onClick = { category = c }, label = { Text(c) },
-                        leadingIcon = { CategoryGlyph(c) },
+            if (p.incoming) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CategoryGlyph(MainViewModel.INCOME)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (p.ipn) "Incoming IPN transfer, saved as Income" else "Incoming money, saved as Income",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    categories.forEach { c ->
+                        FilterChip(
+                            selected = c == category, onClick = { category = c }, label = { Text(c) },
+                            leadingIcon = { CategoryGlyph(c) },
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { onConfirm(value!!, description.trim(), category) },
                     enabled = value != null && value > 0,
-                ) { Text("Confirm") }
+                ) { Text(if (p.incoming) "Add as income" else "Confirm") }
                 OutlinedButton(onClick = onDismiss) { Text("Dismiss") }
             }
         }
     }
+}
+
+/** "3 bank messages detected, 1 incoming". */
+private fun reviewSubtitle(pending: List<PendingSms>): String {
+    if (pending.isEmpty()) return "All caught up"
+    val incoming = pending.count { it.incoming }
+    val base = "${pending.size} bank message${if (pending.size == 1) "" else "s"} detected"
+    return if (incoming == 0) base else "$base, $incoming incoming"
+}
+
+/** The starting description for incoming money: who sent it, and whether it came by IPN. */
+private fun incomingDescription(p: PendingSms): String = when {
+    p.ipn && p.merchant.isNotBlank() -> "IPN from ${p.merchant}"
+    p.ipn -> "IPN transfer"
+    else -> p.merchant
 }

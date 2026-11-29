@@ -23,6 +23,9 @@ import com.bido.budgetsync.data.Prefs
 import com.bido.budgetsync.data.SmsScanScheduler
 import com.bido.budgetsync.data.UpdateCheck
 import com.bido.budgetsync.data.Updater
+import com.bido.budgetsync.data.TrainingExport
+import com.bido.budgetsync.data.TrainingLog
+import com.bido.budgetsync.notify.TeldaNotifications
 import com.bido.budgetsync.sms.SmsInboxScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -97,6 +100,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val token = _token.asStateFlow()
     private val _smsEnabled = MutableStateFlow(prefs.smsEnabled)
     val smsEnabled = _smsEnabled.asStateFlow()
+    private val _trainingLog = MutableStateFlow(prefs.trainingLog)
+    val trainingLog = _trainingLog.asStateFlow()
+    /** How many messages the training log holds. */
+    val trainingCount: StateFlow<Int> = db.messageLogDao().count()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    private val _teldaEnabled = MutableStateFlow(prefs.teldaEnabled)
+    val teldaEnabled = _teldaEnabled.asStateFlow()
+    private val _smsIncome = MutableStateFlow(prefs.smsIncome)
+    val smsIncome = _smsIncome.asStateFlow()
     private val _senders = MutableStateFlow(prefs.senders)
     val senders = _senders.asStateFlow()
     private val _foundSenders = MutableStateFlow<List<String>>(emptyList())
@@ -346,18 +358,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         entries.value.filter { it.category == category }.sortedByDescending { it.createdAt }
             .map { it.description.trim() }.filter { it.isNotBlank() }.distinct().take(5)
 
+    /** Saves a reviewed bank message. Incoming money is always saved as Income, whatever [category] says. */
     fun confirmPending(p: PendingSms, amount: Double, description: String, category: String) {
+        val saveAs = if (p.incoming) INCOME else category
         viewModelScope.launch {
             val date = Instant.ofEpochMilli(p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-            db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description, amount = amount))
+            db.expenseDao().insert(Expense(date = date.toString(), category = saveAs, description = description, amount = amount))
             db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
-            say("Expense confirmed")
+            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, amount, description, saveAs) }
+            say(if (saveAs == INCOME) "Income confirmed" else "Expense confirmed")
             refreshWidget()
         }
     }
 
     fun dismissPending(p: PendingSms) {
-        viewModelScope.launch { db.pendingSmsDao().setStatus(p.key, PendingSms.DISMISSED) }
+        viewModelScope.launch {
+            db.pendingSmsDao().setStatus(p.key, PendingSms.DISMISSED)
+            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.DISMISSED, null, "", "") }
+        }
     }
 
     /** Saves where to find BaseCamp, then checks it for a newer build of the app. */
@@ -378,6 +396,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             refreshSenders()
             viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication()) } }
+        }
+    }
+
+    fun setTrainingLog(on: Boolean) {
+        prefs.trainingLog = on
+        _trainingLog.value = on
+    }
+
+    /** Builds the export zip, then hands it to [onReady] to share. */
+    fun exportTraining(onReady: (java.io.File) -> Unit) {
+        viewModelScope.launch {
+            runCatching { TrainingExport.build(getApplication()) }
+                .onSuccess(onReady)
+                .onFailure { say("Couldn't build the export") }
+        }
+    }
+
+    fun clearTraining() {
+        viewModelScope.launch {
+            db.messageLogDao().clear()
+            say("Training log cleared")
+        }
+    }
+
+    /** Turning Telda on re-reads the Telda notifications still showing, once Notification access is allowed. */
+    fun setTeldaEnabled(on: Boolean) {
+        prefs.teldaEnabled = on
+        _teldaEnabled.value = on
+        if (on) TeldaNotifications.rebind(getApplication())
+    }
+
+    /** Switching income detection on looks back over the last week so recent IPN transfers show up straight away. */
+    fun setSmsIncome(on: Boolean) {
+        prefs.smsIncome = on
+        _smsIncome.value = on
+        if (on) {
+            prefs.incomeBackfilled = false
+            viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication()) } }
+            if (prefs.teldaEnabled) TeldaNotifications.rebind(getApplication())
         }
     }
 

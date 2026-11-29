@@ -1,10 +1,18 @@
 package com.bido.budgetsync.sms
 
-data class ParsedSms(val amount: Double, val merchant: String)
+/**
+ * What a bank message says. [incoming] is money that came in (a transfer, salary, deposit); it is offered as income, never as
+ * an expense. [ipn] marks an instant (IPN / InstaPay) transfer. For spending [merchant] is where the money went; for incoming
+ * money it is who sent it, when the message says.
+ */
+data class ParsedSms(val amount: Double, val merchant: String, val incoming: Boolean = false, val ipn: Boolean = false)
 
 /**
- * Generic bank-SMS rules (English and Arabic): an amount next to EGP / LE / جنيه, a spending word,
- * and no OTP or incoming-money wording. Returns null when the message should be ignored.
+ * Generic bank-SMS rules (English and Arabic): an amount next to EGP / LE / جنيه, and wording that says whether money went out
+ * or came in. OTPs, declined or failed operations and offers are ignored. Incoming money is only returned when
+ * [parse]'s includeIncoming is true. The same rules read notifications from a money app such as Telda (fromMoneyApp): there
+ * the money is in your own wallet by definition, so incoming money does not have to mention an account.
+ * Returns null when the message should be ignored.
  */
 object SmsParser {
     private val currency = """(?:EGP|E\.G\.P|LE|L\.E|E£|جنيه|ج\.م)"""
@@ -15,6 +23,11 @@ object SmsParser {
 
     private val otpEn = Regex("""\b(otp|one[- ]time|verification|passcode|password|cvv|pin|code)\b""", RegexOption.IGNORE_CASE)
     private val otpAr = listOf("رمز", "كود", "كلمة السر", "كلمة المرور", "التحقق")
+
+    /** Nothing actually moved: a declined card, a failed transfer. */
+    private val failedEn = Regex("""\b(declined|failed|unsuccessful|rejected|not completed|insufficient)\b""", RegexOption.IGNORE_CASE)
+    private val failedAr = listOf("رفض", "مرفوض", "فشل", "لم تتم", "غير ناجحة", "غير كاف")
+
     private val spendEn = Regex(
         """\b(purchase|purchased|debited|debit|paid|payment|spent|withdrawal|withdrawn|withdraw|charged|pos|transaction|txn)\b""",
         RegexOption.IGNORE_CASE,
@@ -22,26 +35,89 @@ object SmsParser {
     private val spendAr = listOf("خصم", "شراء", "سحب", "دفع", "مدفوعات", "عملية")
     private val debitEn = Regex("""\b(debited|paid|spent|withdrawn|withdrawal|charged)\b""", RegexOption.IGNORE_CASE)
     private val debitAr = listOf("خصم", "سحب", "دفع")
-    private val incomingEn = Regex("""\b(credited|received|deposit|deposited|refund|refunded|reversal|reversed|salary|cashback)\b""", RegexOption.IGNORE_CASE)
-    private val incomingAr = listOf("إيداع", "ايداع", "أودع", "استلام", "استلمت", "استرداد", "راتب", "إضافة", "اضافة", "وارد")
+
+    /** A transfer this account sent: "you sent", "transfer of EGP 500 to AHMED" (but not "to your account"). */
+    private val sentEn = Regex(
+        """\byou\s+(?:have\s+)?(?:sent|transferred)\b|\b(?:sent|transfer|transferred)\b[^\n]{0,40}?\bto\s+(?!your\b|you\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val sentAr = Regex("""قمت\s+ب(?:تحويل|إرسال|ارسال)|(?:تحويل|إرسال|ارسال)[^\n]{0,40}?(?:إلى|الى)\s+(?!حساب)""")
+
+    private val incomingEn = Regex(
+        """\b(credited|received|receive|incoming|deposit|deposited|refund|refunded|reversal|reversed|salary|cashback)\b|""" +
+            """\bto\s+your\s+(?:account|acc|a/c|card|wallet)\b|\bsent\s+you\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val incomingAr = listOf(
+        "إيداع", "ايداع", "أودع", "استلام", "استلمت", "استقبال", "استرداد", "راتب", "إضافة", "اضافة", "وارد",
+        "إلى حسابك", "الى حسابك", "لحسابك",
+    )
+
+    /** Instant transfers through the IPN (InstaPay) network. */
+    private val ipnEn = Regex("""\b(ipn|instapay|insta\s?pay|instant\s+(?:payment|transfer)s?)\b""", RegexOption.IGNORE_CASE)
+    private val ipnAr = listOf("انستاباي", "إنستاباي", "انستا باي", "إنستا باي", "لحظي")
+
+    /** Incoming money must land somewhere of yours; this keeps "get EGP 100 cashback" style adverts out. */
+    private val accountWordEn = Regex("""\b(account|acct|acc|a/c|card|wallet|ipn|instapay|transfer|transferred)\b""", RegexOption.IGNORE_CASE)
+    private val accountWordAr = listOf("حساب", "بطاقة", "كارت", "محفظة", "تحويل", "حوالة", "انستاباي", "إنستاباي", "لحظي")
+    private val offerEn = Regex("""%|\b(up to|win|offer|enjoy|earn|get up|promo)\b""", RegexOption.IGNORE_CASE)
+    private val offerAr = listOf("عرض", "اربح", "احصل", "خصم حتى")
+
+    /** "Your card payment was received" is a bill being paid off, not money coming in. */
+    private val cardPaymentEn = Regex("""\b(credit\s+card|card)\b[^\n]{0,60}\bpayment\b|\bpayment\b[^\n]{0,60}\b(credit\s+card|card)\b""", RegexOption.IGNORE_CASE)
+    private val cardPaymentAr = listOf("سداد")
 
     private val merchantRe = Regex(
         """(?<![\p{L}])(?:at|@|لدى|عند)\s*(.+?)(?=\s+(?:on|with|using|via|ref|card|ending|بتاريخ|بطاقة|بكارت|كارت|رصيد|يوم|الساعة)(?![\p{L}])|[,;\n]|\.(?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
+    private val payerRe = Regex(
+        """(?<![\p{L}])(?:from|من(?:\s+طرف)?)(?:\s*:\s*|\s+)(.+?)(?=\s+(?:on|via|using|ref|to|at|with|through|card|account|acc|a/c|bank|""" +
+            """بتاريخ|يوم|الساعة|عن|عبر|بمبلغ|رصيد|إلى|الى|في|بنك|رقم)(?![\p{L}])|[,;\n]|\.(?:\s|$)|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val notAPayer = listOf("your", "you", "account", "acc", "a/c", "the ", "حساب", "خلال", "قبل")
 
-    fun parse(body: String): ParsedSms? {
+    /** Why a message was or was not turned into an item, kept in the training log. */
+    enum class Reason { SPENDING, INCOMING, OTP, FAILED, INCOMING_OFF, NO_ACCOUNT, OFFER, CARD_PAYMENT, NO_AMOUNT, NOT_MONEY }
+
+    data class Verdict(val parsed: ParsedSms?, val reason: Reason)
+
+    fun parse(body: String, includeIncoming: Boolean = false, fromMoneyApp: Boolean = false): ParsedSms? =
+        analyze(body, includeIncoming, fromMoneyApp).parsed
+
+    /** [parse] with the reason for its answer. */
+    fun analyze(body: String, includeIncoming: Boolean = false, fromMoneyApp: Boolean = false): Verdict {
+        fun no(reason: Reason) = Verdict(null, reason)
         val text = normalize(body)
-        if (otpEn.containsMatchIn(text) || otpAr.any { it in text }) return null
-        val spending = spendEn.containsMatchIn(text) || spendAr.any { it in text }
-        if (!spending) return null
+        if (isOtp(text)) return no(Reason.OTP)
+        if (failedEn.containsMatchIn(text) || failedAr.any { it in text }) return no(Reason.FAILED)
+
+        val sent = sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text)
+        val spending = sent || spendEn.containsMatchIn(text) || spendAr.any { it in text }
+        val clearlyOut = sent || debitEn.containsMatchIn(text) || debitAr.any { it in text }
+        val ipn = ipnEn.containsMatchIn(text) || ipnAr.any { it in text }
+        val payer = if (clearlyOut) "" else findPayer(text)
         // A credit notice can mention a purchase or payment limit, so a message that also talks about money coming in
-        // only counts if it clearly says money went out.
-        val incoming = incomingEn.containsMatchIn(text) || incomingAr.any { it in text }
-        val clearlyOut = debitEn.containsMatchIn(text) || debitAr.any { it in text }
-        if (incoming && !clearlyOut) return null
-        val amount = findAmount(text) ?: return null
-        return ParsedSms(amount, findMerchant(text))
+        // only counts as spending if it clearly says money went out. An IPN transfer that names who it came from is incoming.
+        val incoming = !clearlyOut && (incomingEn.containsMatchIn(text) || incomingAr.any { it in text } || (ipn && payer.isNotEmpty()))
+
+        if (incoming) {
+            if (!includeIncoming) return no(Reason.INCOMING_OFF)
+            if (!fromMoneyApp && !(accountWordEn.containsMatchIn(text) || accountWordAr.any { it in text })) return no(Reason.NO_ACCOUNT)
+            if (offerEn.containsMatchIn(text) || offerAr.any { it in text }) return no(Reason.OFFER)
+            if (cardPaymentEn.containsMatchIn(text) || cardPaymentAr.any { it in text }) return no(Reason.CARD_PAYMENT)
+            val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
+            return Verdict(ParsedSms(amount, payer, incoming = true, ipn = ipn), Reason.INCOMING)
+        }
+        if (!spending) return no(Reason.NOT_MONEY)
+        val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
+        return Verdict(ParsedSms(amount, findMerchant(text), ipn = ipn), Reason.SPENDING)
+    }
+
+    fun isOtp(body: String): Boolean {
+        val text = normalize(body)
+        return otpEn.containsMatchIn(text) || otpAr.any { it in text }
     }
 
     private fun normalize(body: String): String {
@@ -69,4 +145,11 @@ object SmsParser {
         val m = merchantRe.find(text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ' ') ?: return ""
         return if (m.length in 2..40 && !m.first().isDigit()) m else ""
     }
+
+    /** Who sent the money: "from AHMED M", "من أحمد", "from @sara". Skips "from your account", masked numbers and phone numbers. */
+    private fun findPayer(text: String): String = payerRe.findAll(text)
+        .map { it.groupValues[1].trim().trimEnd('.', ' ', ':') }
+        .firstOrNull { p ->
+            p.length in 2..40 && (p.first().isLetter() || p.first() == '@') && notAPayer.none { p.lowercase().startsWith(it) }
+        } ?: ""
 }

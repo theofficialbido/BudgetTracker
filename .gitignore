@@ -3,3 +3,7 @@ build/
 local.properties
 *.apk
 testdata/
+
+# Training log exports from the phone: real bank messages, never commit
+budgetsync-training/
+budgetsync-training*.zip

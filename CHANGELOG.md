@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.15
+
+### Added
+- **Incoming money from bank SMS:** IPN (InstaPay) transfers, salary and deposits from the senders you ticked now show up in To review as income. They are saved as Income, never as an expense, and start with who sent the money (for example "IPN from AHMED MOHAMED"). Switch it off in Settings, Bank SMS detection, Detect incoming money. Turning it on (and the first launch after this update) looks back over the last week, so recent transfers appear straight away.
+- **Telda notifications:** switch on Settings, Bank SMS and Telda, Read Telda notifications, then allow Notification access for Budget Tracker. Payments and transfers you send in Telda wait in To review as spending; money you receive waits as income. Only Telda's notifications are read, on the phone only, and any still showing are picked up when access is allowed. If Android calls the setting restricted, open App info for Budget Tracker, tap the three dots and choose Allow restricted settings.
+- **Training log** (Settings, Training log; on unless switched off): keeps the text of every bank SMS from your ticked senders and every Telda notification the app reads, what the parser made of it and why (spending, incoming, or the reason it was ignored), and what you saved or dismissed in To review. **Export** packs it into one zip (`budgetsync-training/`: messages.jsonl, entries.csv, categories.json, settings.json, README.txt) and opens the share sheet, so it can be saved to Files or sent to the laptop. One-time codes have their digits masked, the BaseCamp address and code are never included, and the newest 5,000 messages are kept. **Clear** deletes it.
+- IPN transfers you send are picked up as spending ("IPN transfer of EGP 500 to ...", "تم تحويل ... إلى ...").
+
+### Fixed
+- Declined or failed card payments and transfers are no longer offered for review.
+
 ## 1.14
 
 ### Added

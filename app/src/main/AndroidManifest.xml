@@ -84,6 +84,17 @@
             android:exported="true"
             android:permission="com.bido.permission.ASSISTANT" />
 
+        <!-- Reads Telda's notifications once the user allows Notification access; every other app's are ignored. -->
+        <service
+            android:name=".notify.AppNotificationListener"
+            android:exported="true"
+            android:label="Budget Tracker"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".sms.SmsReceiver"
             android:exported="true"

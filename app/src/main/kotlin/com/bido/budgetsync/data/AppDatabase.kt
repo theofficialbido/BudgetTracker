@@ -118,11 +118,57 @@ abstract class PendingSmsDao {
 
     @Query("UPDATE pending_sms SET status = :status WHERE `key` = :key")
     abstract suspend fun setStatus(key: String, status: String)
+
+    /** The item already made from this message, when it was seen before. */
+    @Query(
+        "SELECT * FROM pending_sms WHERE sender = :sender AND bodyHash = :hash " +
+            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} LIMIT 1"
+    )
+    abstract suspend fun findSame(sender: String, hash: Int, at: Long): PendingSms?
+}
+
+@Dao
+abstract class MessageLogDao {
+    @Query(
+        "SELECT COUNT(*) FROM message_log WHERE source = :source AND sender = :sender AND bodyHash = :hash " +
+            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS}"
+    )
+    abstract suspend fun countSame(source: String, sender: String, hash: Int, at: Long): Int
+
+    @Insert
+    abstract suspend fun insert(message: LoggedMessage): Long
+
+    /** Logs a message once, however many times it is seen (broadcast, inbox scan, notification repost). */
+    @Transaction
+    open suspend fun insertIfNew(message: LoggedMessage): Boolean {
+        if (countSame(message.source, message.sender, message.bodyHash, message.receivedAt) > 0) return false
+        insert(message)
+        return true
+    }
+
+    @Query(
+        "UPDATE message_log SET outcome = :outcome, finalAmount = :amount, finalDescription = :description, " +
+            "finalCategory = :category WHERE pendingKey = :pendingKey"
+    )
+    abstract suspend fun setOutcome(pendingKey: String, outcome: String, amount: Double?, description: String, category: String)
+
+    @Query("SELECT * FROM message_log ORDER BY receivedAt")
+    abstract suspend fun all(): List<LoggedMessage>
+
+    @Query("SELECT COUNT(*) FROM message_log")
+    abstract fun count(): Flow<Int>
+
+    /** Keeps the newest [keep] messages. */
+    @Query("DELETE FROM message_log WHERE id NOT IN (SELECT id FROM message_log ORDER BY id DESC LIMIT :keep)")
+    abstract suspend fun trim(keep: Int)
+
+    @Query("DELETE FROM message_log")
+    abstract suspend fun clear()
 }
 
 @Database(
-    entities = [Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class],
-    version = 6,
+    entities = [Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class],
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -131,9 +177,32 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun customCategoryDao(): CustomCategoryDao
     abstract fun monthClosingDao(): MonthClosingDao
     abstract fun planDao(): PlanDao
+    abstract fun messageLogDao(): MessageLogDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        /** Adds the training log of messages read; nothing existing changes. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `message_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source` TEXT NOT NULL, " +
+                        "`sender` TEXT NOT NULL, `receivedAt` INTEGER NOT NULL, `bodyHash` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                        "`channel` TEXT NOT NULL, `reason` TEXT NOT NULL, `amount` REAL, `merchant` TEXT NOT NULL, " +
+                        "`incoming` INTEGER NOT NULL, `ipn` INTEGER NOT NULL, `pendingKey` TEXT NOT NULL, `outcome` TEXT NOT NULL, " +
+                        "`finalAmount` REAL, `finalDescription` TEXT NOT NULL, `finalCategory` TEXT NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_log_pendingKey` ON `message_log` (`pendingKey`)")
+            }
+        }
+
+        /** Lets a bank message be incoming money (an IPN transfer, salary); messages already waiting stay spending. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN incoming INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN ipn INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         /** Lets a built-in category be renamed; every category keeps its current name. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
@@ -211,7 +280,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "budgetsync.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build().also { instance = it }
         }
     }

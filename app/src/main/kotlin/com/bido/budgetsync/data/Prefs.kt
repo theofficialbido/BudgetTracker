@@ -28,6 +28,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("smsEnabled", false)
         set(v) = sp.edit().putBoolean("smsEnabled", v).apply()
 
+    /** Read Telda's notifications (needs Notification access, given in Android's settings). */
+    var teldaEnabled: Boolean
+        get() = sp.getBoolean("teldaEnabled", false)
+        set(v) = sp.edit().putBoolean("teldaEnabled", v).apply()
+
+    /** Keep the text of messages read, and what became of them, until exported (Settings, Training log). */
+    var trainingLog: Boolean
+        get() = sp.getBoolean("trainingLog", true)
+        set(v) = sp.edit().putBoolean("trainingLog", v).apply()
+
+    /** Also offer incoming money (IPN transfers, salary, deposits) from the chosen senders as income. */
+    var smsIncome: Boolean
+        get() = sp.getBoolean("smsIncome", true)
+        set(v) = sp.edit().putBoolean("smsIncome", v).apply()
+
+    /** The inbox has been looked back over for incoming money since income detection was switched on. */
+    var incomeBackfilled: Boolean
+        get() = sp.getBoolean("incomeBackfilled", false)
+        set(v) = sp.edit().putBoolean("incomeBackfilled", v).apply()
+
     var senders: Set<String>
         get() = sp.getStringSet("senders", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("senders", v).apply()

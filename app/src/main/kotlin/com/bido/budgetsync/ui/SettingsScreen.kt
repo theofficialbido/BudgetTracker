@@ -53,6 +53,9 @@ import com.bido.budgetsync.data.AlertRules
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.UpdateCheck
 import com.bido.budgetsync.data.Updater
+import com.bido.budgetsync.data.TrainingExport
+import com.bido.budgetsync.notify.TeldaNotifications
+import androidx.compose.material3.AlertDialog
 import com.bido.budgetsync.sms.SmsInboxScanner
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -63,9 +66,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val savedToken by vm.token.collectAsState()
     // Re-read the "install unknown apps" permission when coming back from Android's settings screen.
     var canInstall by remember { mutableStateOf(Updater.canInstall(ctx)) }
+    // Same for Notification access, which is given on Android's own settings page.
+    var notificationAccess by remember { mutableStateOf(TeldaNotifications.hasAccess(ctx)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) canInstall = Updater.canInstall(ctx) }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canInstall = Updater.canInstall(ctx)
+                val had = notificationAccess
+                notificationAccess = TeldaNotifications.hasAccess(ctx)
+                if (notificationAccess && !had) TeldaNotifications.rebind(ctx)
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -90,6 +102,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val checking by vm.checkingUpdate.collectAsState()
     val autoDiscover by vm.autoDiscover.collectAsState()
     val smsEnabled by vm.smsEnabled.collectAsState()
+    val smsIncome by vm.smsIncome.collectAsState()
+    val teldaEnabled by vm.teldaEnabled.collectAsState()
+    val trainingLog by vm.trainingLog.collectAsState()
+    val trainingCount by vm.trainingCount.collectAsState()
+    var confirmClear by remember { mutableStateOf(false) }
     val senders by vm.senders.collectAsState()
     val found by vm.foundSenders.collectAsState()
     var host by remember(savedHost) { mutableStateOf(savedHost) }
@@ -190,11 +207,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                SectionTitle("Bank SMS detection")
+                SectionTitle("Bank SMS and Telda")
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SwitchRow(
-                            "Detect spending SMS",
+                            "Detect bank SMS",
                             "Off by default. Messages from the senders you tick are read on this phone only; nothing from them is sent anywhere. " +
                                 "Detected amounts wait in To review until you confirm them.",
                             smsEnabled,
@@ -218,7 +235,64 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 }
                             }
                         }
+                        SwitchRow(
+                            "Read Telda notifications",
+                            "Off by default. Payments and money received in Telda wait in To review like bank SMS. Only Telda's " +
+                                "notifications are read, on this phone only. Needs Notification access in Android's settings.",
+                            teldaEnabled,
+                        ) { on ->
+                            vm.setTeldaEnabled(on)
+                            if (on && !notificationAccess) TeldaNotifications.openAccessSettings(ctx)
+                        }
+                        if (teldaEnabled && !notificationAccess) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Notification access is off, so Telda can't be read yet. If Android says the setting is restricted, " +
+                                        "open App info for Budget Tracker, tap the three dots and choose Allow restricted settings.",
+                                    Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                                )
+                                TextButton(onClick = { TeldaNotifications.openAccessSettings(ctx) }) { Text("Allow") }
+                            }
+                        }
+                        if (smsEnabled || teldaEnabled) {
+                            SwitchRow(
+                                "Detect incoming money",
+                                "IPN (InstaPay) transfers, salary, deposits and money received in Telda wait in To review as income, " +
+                                    "never as an expense.",
+                                smsIncome,
+                            ) { vm.setSmsIncome(it) }
+                        }
                     }
+                }
+
+                SectionTitle("Training log")
+                AppCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SwitchRow(
+                            "Keep a training log",
+                            "Keeps the text of every bank SMS from your ticked senders and every Telda notification the app reads, " +
+                                "what it made of each, and what you did in To review, so the rules can be refined. It stays on this " +
+                                "phone until you export it. One-time codes are masked; the BaseCamp code is never included.",
+                            trainingLog,
+                        ) { vm.setTrainingLog(it) }
+                        Text(
+                            "$trainingCount message${if (trainingCount == 1) "" else "s"} kept",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.exportTraining { file -> TrainingExport.share(ctx, file) } }) { Text("Export") }
+                            OutlinedButton(onClick = { confirmClear = true }, enabled = trainingCount > 0) { Text("Clear") }
+                        }
+                    }
+                }
+                if (confirmClear) {
+                    AlertDialog(
+                        onDismissRequest = { confirmClear = false },
+                        title = { Text("Clear the training log?") },
+                        text = { Text("All $trainingCount kept messages are deleted from this phone. Export first if you still need them.") },
+                        confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear") } },
+                        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+                    )
                 }
             }
         }
