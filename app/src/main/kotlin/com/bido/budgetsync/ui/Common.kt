@@ -16,12 +16,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BreakfastDining
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.bido.budgetsync.MainViewModel
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Amounts
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategoryEmoji
@@ -169,8 +175,38 @@ fun statusColor(status: String): Color {
 @Composable
 fun accentFor(category: String): Color = categoryColor(category)
 
+/** A transfer between your own accounts: neither income nor spending, so neither green nor a category colour. */
+@Composable
+fun transferColor(): Color = if (isSystemInDarkTheme()) Color(0xFFB0BEC5) else Color(0xFF607D8B)
+
+fun accountIcon(account: String): ImageVector = when (account) {
+    Accounts.CASH -> Icons.Default.AccountBalanceWallet
+    Accounts.TELDA -> Icons.Default.CreditCard
+    else -> Icons.Default.AccountBalance
+}
+
+/** "QNB → HSBC". */
+fun transferLabel(from: String?, to: String?): String = "${from ?: "?"} → ${to ?: "?"}"
+
+/**
+ * The four accounts as a row of chips. [disabled] greys one out, for example the From account in a To row.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AccountChips(selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, disabled: String? = null) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Accounts.ALL.forEach { a ->
+            FilterChip(
+                selected = a == selected, onClick = { onSelect(a) }, enabled = a != disabled, label = { Text(a) },
+                leadingIcon = { Icon(accountIcon(a), null, Modifier.size(18.dp)) },
+            )
+        }
+    }
+}
+
 fun categoryIcon(category: String): ImageVector = when (category) {
     MainViewModel.INCOME -> Icons.Default.Payments
+    MainViewModel.TRANSFER -> Icons.Default.SwapHoriz
     "Claude subscription" -> Icons.Default.AutoAwesome
     "Breakfast" -> Icons.Default.BreakfastDining
     "Going out" -> Icons.Default.Restaurant

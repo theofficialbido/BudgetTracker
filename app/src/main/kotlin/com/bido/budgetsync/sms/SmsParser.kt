@@ -3,9 +3,19 @@ package com.bido.budgetsync.sms
 /**
  * What a bank message says. [incoming] is money that came in (a transfer, salary, deposit); it is offered as income, never as
  * an expense. [ipn] marks an instant (IPN / InstaPay) transfer. For spending [merchant] is where the money went; for incoming
- * money it is who sent it, when the message says.
+ * money it is who sent it, when the message says. [reversal] means an earlier transaction was taken back: it is never income,
+ * it may cancel the matching spending. [sent] is money this account sent to someone (perhaps your own other account) and
+ * [cash] a cash (ATM) withdrawal.
  */
-data class ParsedSms(val amount: Double, val merchant: String, val incoming: Boolean = false, val ipn: Boolean = false)
+data class ParsedSms(
+    val amount: Double,
+    val merchant: String,
+    val incoming: Boolean = false,
+    val ipn: Boolean = false,
+    val reversal: Boolean = false,
+    val sent: Boolean = false,
+    val cash: Boolean = false,
+)
 
 /**
  * Generic bank-SMS rules (English and Arabic): an amount next to EGP / LE / جنيه, and wording that says whether money went out
@@ -28,6 +38,19 @@ object SmsParser {
     private val failedEn = Regex("""\b(declined|failed|unsuccessful|rejected|not completed|insufficient)\b""", RegexOption.IGNORE_CASE)
     private val failedAr = listOf("رفض", "مرفوض", "فشل", "لم تتم", "غير ناجحة", "غير كاف")
 
+    /**
+     * An earlier transaction taken back: "has been reversed", "transaction reversal", "تم عكس العملية", "تم إلغاء العملية".
+     * Never income, even when the money comes back to the account.
+     */
+    private val reversalEn = Regex("""\b(reversed|reversal|reversing|reverse)\b""", RegexOption.IGNORE_CASE)
+    private val reversalAr = listOf(
+        "تم عكس", "عكس العملية", "عكس عملية", "إلغاء العملية", "الغاء العملية", "إلغاء عملية", "الغاء عملية", "تم إلغاء", "تم الغاء",
+    )
+
+    /** Cash taken out at a machine. From the hub account that is money moving into Cash, not spending. */
+    private val cashEn = Regex("""\b(atm|cash\s+withdrawal|withdrawal|withdrawn|withdraw)\b""", RegexOption.IGNORE_CASE)
+    private val cashAr = listOf("سحب", "صراف", "ماكينة")
+
     private val spendEn = Regex(
         """\b(purchase|purchased|debited|debit|paid|payment|spent|withdrawal|withdrawn|withdraw|charged|pos|transaction|txn)\b""",
         RegexOption.IGNORE_CASE,
@@ -44,7 +67,7 @@ object SmsParser {
     private val sentAr = Regex("""قمت\s+ب(?:تحويل|إرسال|ارسال)|(?:تحويل|إرسال|ارسال)[^\n]{0,40}?(?:إلى|الى)\s+(?!حساب)""")
 
     private val incomingEn = Regex(
-        """\b(credited|received|receive|incoming|deposit|deposited|refund|refunded|reversal|reversed|salary|cashback)\b|""" +
+        """\b(credited|received|receive|incoming|deposit|deposited|refund|refunded|salary|cashback)\b|""" +
             """\bto\s+your\s+(?:account|acc|a/c|card|wallet)\b|\bsent\s+you\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -68,7 +91,7 @@ object SmsParser {
     private val cardPaymentAr = listOf("سداد")
 
     private val merchantRe = Regex(
-        """(?<![\p{L}])(?:at|@|لدى|عند)\s*(.+?)(?=\s+(?:on|with|using|via|ref|card|ending|بتاريخ|بطاقة|بكارت|كارت|رصيد|يوم|الساعة)(?![\p{L}])|[,;\n]|\.(?:\s|$)|$)""",
+        """(?<![\p{L}])(?:at|@|لدى|عند)\s*(.+?)(?=\s+(?:on|with|using|via|ref|card|ending|has|have|was|were|is|been|reversed|بتاريخ|بطاقة|بكارت|كارت|رصيد|يوم|الساعة)(?![\p{L}])|[,;\n]|\.(?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
     private val payerRe = Regex(
@@ -79,7 +102,11 @@ object SmsParser {
     private val notAPayer = listOf("your", "you", "account", "acc", "a/c", "the ", "حساب", "خلال", "قبل")
 
     /** Why a message was or was not turned into an item, kept in the training log. */
-    enum class Reason { SPENDING, INCOMING, OTP, FAILED, INCOMING_OFF, NO_ACCOUNT, OFFER, CARD_PAYMENT, NO_AMOUNT, NOT_MONEY }
+    enum class Reason {
+        SPENDING, INCOMING, REVERSAL, OTP, FAILED, INCOMING_OFF, NO_ACCOUNT, OFFER, CARD_PAYMENT, NO_AMOUNT, NOT_MONEY,
+        /** Set after parsing: a reversal for which nothing waiting or saved had the same amount. */
+        REVERSAL_NO_MATCH,
+    }
 
     data class Verdict(val parsed: ParsedSms?, val reason: Reason)
 
@@ -92,8 +119,12 @@ object SmsParser {
         val text = normalize(body)
         if (isOtp(text)) return no(Reason.OTP)
         if (failedEn.containsMatchIn(text) || failedAr.any { it in text }) return no(Reason.FAILED)
+        if (reversalEn.containsMatchIn(text) || reversalAr.any { it in text }) {
+            val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
+            return Verdict(ParsedSms(amount, findMerchant(text), reversal = true), Reason.REVERSAL)
+        }
 
-        val sent = sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text)
+        val sent =sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text)
         val spending = sent || spendEn.containsMatchIn(text) || spendAr.any { it in text }
         val clearlyOut = sent || debitEn.containsMatchIn(text) || debitAr.any { it in text }
         val ipn = ipnEn.containsMatchIn(text) || ipnAr.any { it in text }
@@ -112,7 +143,8 @@ object SmsParser {
         }
         if (!spending) return no(Reason.NOT_MONEY)
         val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
-        return Verdict(ParsedSms(amount, findMerchant(text), ipn = ipn), Reason.SPENDING)
+        val cash = cashEn.containsMatchIn(text) || cashAr.any { it in text }
+        return Verdict(ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash), Reason.SPENDING)
     }
 
     fun isOtp(body: String): Boolean {

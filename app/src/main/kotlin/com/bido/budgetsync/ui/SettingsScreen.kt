@@ -101,6 +101,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val update by vm.update.collectAsState()
     val checking by vm.checkingUpdate.collectAsState()
     val autoDiscover by vm.autoDiscover.collectAsState()
+    val senderAccounts by vm.senderAccounts.collectAsState()
     val smsEnabled by vm.smsEnabled.collectAsState()
     val smsIncome by vm.smsIncome.collectAsState()
     val teldaEnabled by vm.teldaEnabled.collectAsState()
@@ -151,6 +152,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             Text("Save and test connection")
                         }
                     }
+                }
+
+                SectionTitle("Accounts")
+                AppCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { AccountsSettings(vm) }
                 }
 
                 SectionTitle("App updates")
@@ -232,6 +238,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Checkbox(checked = on, onCheckedChange = { vm.toggleSender(s, it) })
                                     Text(s)
+                                }
+                                if (on) {
+                                    // which account this sender's messages are about; QNB and HSBC senders are guessed
+                                    val current = senderAccounts.let { vm.senderAccount(s) }
+                                    Column(Modifier.padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (current == null) "Which account? Not set yet" else "Account",
+                                            fontSize = 12.sp,
+                                            color = if (current == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        AccountChips(current, { vm.setSenderAccount(s, it) })
+                                    }
                                 }
                             }
                         }

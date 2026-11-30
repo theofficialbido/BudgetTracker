@@ -8,10 +8,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
-import com.bido.budgetsync.data.AppDatabase
-import com.bido.budgetsync.data.PendingSms
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Prefs
 import com.bido.budgetsync.data.TrainingLog
+import com.bido.budgetsync.sms.MessageIntake
 import com.bido.budgetsync.sms.SmsParser
 
 /**
@@ -41,15 +41,10 @@ object TeldaNotifications {
         if (!prefs.teldaEnabled) return
         val verdict = SmsParser.analyze(text, includeIncoming = prefs.smsIncome, fromMoneyApp = true)
         val hash = text.trim().hashCode()
-        val pending = verdict.parsed?.let { parsed ->
-            val item = PendingSms(
-                "$SENDER|$notificationKey|$postedAt|$hash", SENDER, parsed.amount, parsed.merchant, postedAt, bodyHash = hash,
-                incoming = parsed.incoming, ipn = parsed.ipn,
-            )
-            val dao = AppDatabase.get(context).pendingSmsDao()
-            if (dao.insertIfNew(item)) item else dao.findSame(SENDER, hash, postedAt)
-        }
-        TrainingLog.record(context, TrainingLog.TELDA, packageName, text, postedAt, hash, verdict, pending, channel)
+        MessageIntake.take(
+            context, TrainingLog.TELDA, SENDER, packageName, "$SENDER|$notificationKey|$postedAt|$hash", text, postedAt, hash, verdict,
+            Accounts.TELDA, channel,
+        )
     }
 
     /** Whether the user has given this app Notification access in Android's settings. */

@@ -200,6 +200,61 @@ class SmsParserTest {
         assertNull(app("Your OTP for a payment of EGP 300 is 4821"))
     }
 
+    // Reversals
+
+    private fun reversal(body: String, income: Boolean = true, app: Boolean = false): ParsedSms {
+        val v = SmsParser.analyze(body, includeIncoming = income, fromMoneyApp = app)
+        assertEquals("should be a reversal: $body", SmsParser.Reason.REVERSAL, v.reason)
+        assertTrue(v.parsed!!.reversal)
+        assertFalse("a reversal is never income: $body", v.parsed!!.incoming)
+        return v.parsed!!
+    }
+
+    @Test fun englishReversals() {
+        val p = reversal("Your transaction of EGP 500.00 at TALABAT has been reversed. Available balance EGP 3,200")
+        assertEquals(500.0, p.amount, 0.001)
+        assertEquals("TALABAT", p.merchant)
+        assertEquals(250.75, reversal("Reversal of EGP 250.75 credited to your account ending 1234").amount, 0.001)
+        assertEquals(90.0, reversal("Transaction reversal: EGP 90 at Uber was refunded to your card", income = false).amount, 0.001)
+        assertEquals(120.0, reversal("Payment reversed\nEGP 120 at Talabat was returned to your wallet", app = true).amount, 0.001)
+    }
+
+    @Test fun arabicReversals() {
+        assertEquals(500.0, reversal("تم عكس العملية بمبلغ ٥٠٠ جنيه لدى طلبات").amount, 0.001)
+        assertEquals("طلبات", reversal("تم عكس العملية بمبلغ ٥٠٠ جنيه لدى طلبات").merchant)
+        assertEquals(300.0, reversal("تم إلغاء العملية بمبلغ 300 جنيه وإضافة المبلغ إلى حسابك").amount, 0.001)
+        assertEquals(75.5, reversal("عكس عملية شراء بمبلغ 75.5 ج.م").amount, 0.001)
+    }
+
+    @Test fun reversalIsNotCountedAsIncome() {
+        // used to be read as incoming money because of "reversed" and "credited"
+        val body = "EGP 1,000 reversed and credited to your account"
+        assertNull("not offered as income", SmsParser.parse(body, includeIncoming = true)?.takeIf { it.incoming })
+        assertEquals(SmsParser.Reason.REVERSAL, SmsParser.analyze(body, includeIncoming = true).reason)
+    }
+
+    @Test fun refundIsStillIncome() {
+        val p = incoming("Refund of EGP 300 credited to your account from AMAZON")
+        assertEquals(300.0, p.amount, 0.001)
+        assertFalse(p.reversal)
+        assertTrue(incoming("تم استرداد 150 جنيه إلى حسابك").incoming)
+    }
+
+    @Test fun otpAndFailedStillWinOverReversal() {
+        assertEquals(SmsParser.Reason.OTP, SmsParser.analyze("Your OTP 1234 to confirm the reversal of EGP 100").reason)
+        assertEquals(SmsParser.Reason.FAILED, SmsParser.analyze("Reversal of EGP 100 failed").reason)
+    }
+
+    // Accounts: cash withdrawals and transfers out
+
+    @Test fun cashWithdrawalAndTransferOutAreFlagged() {
+        assertTrue(ok("ATM withdrawal of EGP 2,000 from your account").cash)
+        assertTrue(ok("تم سحب 500 جنيه من ماكينة ATM").cash)
+        assertFalse(ok("Purchase of EGP 250.50 at CARREFOUR MAADI").cash)
+        assertTrue(money("IPN transfer of EGP 500.00 to AHMED MOHAMED was successful").sent)
+        assertFalse(ok("Purchase of EGP 250.50 at CARREFOUR MAADI").sent)
+    }
+
     // Reasons kept in the training log
 
     @Test fun reasonsExplainEachDecision() {

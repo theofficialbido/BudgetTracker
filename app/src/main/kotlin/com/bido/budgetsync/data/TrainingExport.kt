@@ -53,9 +53,14 @@ object TrainingExport {
             })
 
             put("entries.csv", buildString {
-                appendLine("date,category,description,amount,createdAt")
+                appendLine("date,category,description,amount,createdAt,account,toAccount,place,source")
                 db.expenseDao().allNow().sortedBy { it.createdAt }.forEach { e ->
-                    appendLine(listOf(e.date, e.category, e.description, e.amount.toString(), time(e.createdAt)).joinToString(",") { csv(it) })
+                    appendLine(
+                        listOf(
+                            e.date, e.category, e.description, e.amount.toString(), time(e.createdAt),
+                            e.account.orEmpty(), e.toAccount.orEmpty(), e.place, e.source,
+                        ).joinToString(",") { csv(it) }
+                    )
                 }
             })
 
@@ -72,6 +77,7 @@ object TrainingExport {
                 .put("exportedAt", time(System.currentTimeMillis()))
                 .put("smsEnabled", prefs.smsEnabled).put("smsSenders", JSONArray(prefs.senders.sorted()))
                 .put("incomingMoney", prefs.smsIncome).put("teldaEnabled", prefs.teldaEnabled)
+                .put("smsSenderAccounts", JSONObject(prefs.senders.associateWith { prefs.accountFor(it) ?: "" }))
                 .toString(2))
 
             put("README.txt", README)
@@ -101,13 +107,18 @@ object TrainingExport {
           receivedAt     when it arrived (phone time)
           channel        notification channel (Telda only)
           text           the message as received; one-time codes have their digits replaced with #
-          reason         what the parser decided: SPENDING, INCOMING, or why it was ignored
+          reason         what the parser decided: SPENDING, INCOMING, REVERSAL (an earlier transaction taken back),
+                         REVERSAL_NO_MATCH (a reversal with nothing of the same amount to take back), or why it was ignored
                          (OTP, FAILED, INCOMING_OFF, NO_ACCOUNT, OFFER, CARD_PAYMENT, NO_AMOUNT, NOT_MONEY)
           amount, merchant, incoming, ipn   what the parser read (merchant is the payer for incoming money)
-          outcome        CONFIRMED or DISMISSED in To review, WAITING if not reviewed yet, empty if it never became an item
+          outcome        CONFIRMED or DISMISSED in To review, WAITING if not reviewed yet, empty if it never became an item;
+                         REVERSED when a reversal took it back (on both messages), MERGED when it was the other half of a
+                         transfer between your own accounts (a transfer that is saved is CONFIRMED with finalCategory Transfer)
           finalAmount, finalDescription, finalCategory   what was actually saved when confirmed
 
-        entries.csv     Every entry in the app (manual and confirmed), to spot transactions the parser missed.
+        entries.csv     Every entry in the app (manual and confirmed), to spot transactions the parser missed. account is
+                        where it was paid from or arrived, toAccount where a transfer arrived, place the merchant or payer,
+                        source how it was made (MANUAL, SMS, TELDA, QUICK_ADD, ASSISTANT, LEGACY).
         categories.json Categories added or changed in the app, and plans.
         settings.json   App version and the detection settings. The BaseCamp address and pairing code are not included.
     """.trimIndent()

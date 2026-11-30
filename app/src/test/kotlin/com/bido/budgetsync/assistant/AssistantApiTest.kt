@@ -1,5 +1,6 @@
 package com.bido.budgetsync.assistant
 
+import com.bido.budgetsync.data.AccountSetting
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CustomCategory
 import com.bido.budgetsync.data.Expense
@@ -74,5 +75,31 @@ class AssistantApiTest {
         assertEquals(2, j.length())
         assertEquals("id5", j.getJSONObject(0).getString("id"))
         assertEquals("id4", j.getJSONObject(1).getString("id"))
+    }
+
+    @Test fun addTakesAnOptionalAccount() {
+        fun withAccount(a: String?) = AssistantApi.parseAdd(null, "Gym", "", 10.0, custom, today, a)
+        assertNull((withAccount(null) as AssistantApi.Parsed.Ok).entry.account)
+        assertNull((withAccount(" ") as AssistantApi.Parsed.Ok).entry.account)
+        assertEquals("Telda", (withAccount("telda") as AssistantApi.Parsed.Ok).entry.account)
+        assertEquals("QNB", (withAccount(" qnb ") as AssistantApi.Parsed.Ok).entry.account)
+        val bad = withAccount("CIB") as AssistantApi.Parsed.Error
+        assertTrue(bad.message.contains("QNB, HSBC, Telda, Cash"))
+    }
+
+    @Test fun listAccountsGivesTheFourWithBalances() {
+        val entries = Calc.entries(
+            listOf(
+                Expense("1", "2026-11-01", "Income", "", 1000.0, 1, account = "QNB"),
+                Expense("2", "2026-11-02", "Transfer", "", 400.0, 2, account = "QNB", toAccount = "Cash"),
+            )
+        )
+        val j = AssistantApi.accountsJson(Calc.balances(entries, listOf(AccountSetting("QNB", 50.0, "2026-11-01"), AccountSetting("Cash", 0.0, "2026-11-01")), today))
+        assertEquals(4, j.length())
+        assertEquals("QNB", j.getJSONObject(0).getString("name"))
+        assertTrue(j.getJSONObject(0).getBoolean("hub"))
+        assertEquals(650.0, j.getJSONObject(0).getDouble("balance"), 0.0)
+        assertEquals("Cash", j.getJSONObject(3).getString("name"))
+        assertEquals(400.0, j.getJSONObject(3).getDouble("balance"), 0.0)
     }
 }

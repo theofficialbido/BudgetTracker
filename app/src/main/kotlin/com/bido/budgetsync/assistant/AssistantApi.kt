@@ -1,5 +1,7 @@
 package com.bido.budgetsync.assistant
 
+import com.bido.budgetsync.data.AccountBalance
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CustomCategory
 import com.bido.budgetsync.data.Expense
@@ -14,8 +16,8 @@ object AssistantApi {
     const val MAX_RECENT = 100
     const val DEFAULT_RECENT = 10
 
-    /** A validated request to add an entry. */
-    data class NewEntry(val date: LocalDate, val category: String, val description: String, val amount: Double)
+    /** A validated request to add an entry. [account] is null when the caller did not say; the app then uses the last one. */
+    data class NewEntry(val date: LocalDate, val category: String, val description: String, val amount: Double, val account: String? = null)
 
     sealed class Parsed {
         data class Ok(val entry: NewEntry) : Parsed()
@@ -39,7 +41,7 @@ object AssistantApi {
 
     fun parseAdd(
         dateRaw: String?, categoryRaw: String?, descriptionRaw: String?, amountRaw: Any?,
-        custom: List<CustomCategory>, today: LocalDate,
+        custom: List<CustomCategory>, today: LocalDate, accountRaw: String? = null,
     ): Parsed {
         val names = validNames(custom)
         val wanted = categoryRaw?.trim().orEmpty()
@@ -50,7 +52,19 @@ object AssistantApi {
         if (amount <= 0.0) return Parsed.Error("amount must be greater than 0")
         val date = if (dateRaw.isNullOrBlank()) today else runCatching { LocalDate.parse(dateRaw.trim()) }.getOrNull()
             ?: return Parsed.Error("date must be yyyy-MM-dd")
-        return Parsed.Ok(NewEntry(date, category, descriptionRaw?.trim().orEmpty(), amount))
+        val account = if (accountRaw.isNullOrBlank()) null else Accounts.normalize(accountRaw)
+            ?: return Parsed.Error("unknown account \"${accountRaw.trim()}\". Valid accounts: ${Accounts.ALL.joinToString(", ")}")
+        return Parsed.Ok(NewEntry(date, category, descriptionRaw?.trim().orEmpty(), amount, account))
+    }
+
+    /** The four accounts in their fixed order, with the balance the app shows. */
+    fun accountsJson(balances: List<AccountBalance>): JSONArray = JSONArray().apply {
+        balances.forEach {
+            put(
+                JSONObject().put("name", it.name).put("hub", it.hub).put("balance", Math.round(it.balance * 100) / 100.0)
+                    .put("openingBalance", it.openingBalance).put("openingDay", it.openingDay.toString())
+            )
+        }
     }
 
     /** [summary] must be the effective summary (plans applied) so planned amounts match the app. */
@@ -82,7 +96,7 @@ object AssistantApi {
         all.sortedByDescending { it.createdAt }.take(n).forEach {
             put(
                 JSONObject().put("id", it.id).put("date", it.date).put("category", it.category)
-                    .put("description", it.description).put("amount", it.amount)
+                    .put("description", it.description).put("amount", it.amount).put("account", it.account ?: JSONObject.NULL)
             )
         }
     }

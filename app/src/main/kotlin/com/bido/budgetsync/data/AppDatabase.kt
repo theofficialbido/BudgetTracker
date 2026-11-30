@@ -9,6 +9,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -34,8 +35,17 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun get(id: String): Expense?
 
-    @Query("UPDATE expenses SET date = :date, category = :category, description = :description, amount = :amount WHERE id = :id")
-    suspend fun edit(id: String, date: String, category: String, description: String, amount: Double): Int
+    @Query(
+        "UPDATE expenses SET date = :date, category = :category, description = :description, amount = :amount, " +
+            "account = :account, toAccount = :toAccount WHERE id = :id"
+    )
+    suspend fun edit(
+        id: String, date: String, category: String, description: String, amount: Double, account: String?, toAccount: String?,
+    ): Int
+
+    /** Turns a saved expense or income into a move between two of your accounts. */
+    @Query("UPDATE expenses SET category = '${Calc.TRANSFER}', account = :from, toAccount = :to WHERE id = :id")
+    suspend fun makeTransfer(id: String, from: String, to: String): Int
 
     @Query("UPDATE expenses SET category = :to WHERE category = :from COLLATE NOCASE")
     suspend fun renameCategory(from: String, to: String)
@@ -119,6 +129,13 @@ abstract class PendingSmsDao {
     @Query("UPDATE pending_sms SET status = :status WHERE `key` = :key")
     abstract suspend fun setStatus(key: String, status: String)
 
+    @Update
+    abstract suspend fun update(sms: PendingSms)
+
+    /** Items from [since] on, whatever their status, for matching a reversal or the other half of a transfer. */
+    @Query("SELECT * FROM pending_sms WHERE receivedAt >= :since")
+    abstract suspend fun since(since: Long): List<PendingSms>
+
     /** The item already made from this message, when it was seen before. */
     @Query(
         "SELECT * FROM pending_sms WHERE sender = :sender AND bodyHash = :hash " +
@@ -166,9 +183,24 @@ abstract class MessageLogDao {
     abstract suspend fun clear()
 }
 
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts")
+    fun all(): Flow<List<AccountSetting>>
+
+    @Query("SELECT * FROM accounts")
+    suspend fun allNow(): List<AccountSetting>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(account: AccountSetting)
+}
+
 @Database(
-    entities = [Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class],
-    version = 8,
+    entities = [
+        Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class,
+        AccountSetting::class,
+    ],
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -178,9 +210,44 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun monthClosingDao(): MonthClosingDao
     abstract fun planDao(): PlanDao
     abstract fun messageLogDao(): MessageLogDao
+    abstract fun accountDao(): AccountDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        /** The four accounts start at 0 from the day accounts arrive (the update, or a fresh install). */
+        private fun seedAccounts(db: SupportSQLiteDatabase) {
+            val today = java.time.LocalDate.now().toString()
+            Accounts.ALL.forEach { name ->
+                db.execSQL("INSERT OR IGNORE INTO accounts (name, openingBalance, openingDay) VALUES (?, 0, ?)", arrayOf<Any>(name, today))
+            }
+        }
+
+        /**
+         * Accounts and reversals. Entries get the account they moved (none for the ones already saved, so balances only count
+         * what comes after), where the money went, and how they were made (LEGACY for the rows imported from Budget.xlsx,
+         * MANUAL for the rest). Waiting items get what they offer (kind), their account and the saved entry they are about.
+         * Adds the opening balances of the four accounts.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN account TEXT")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN toAccount TEXT")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
+                db.execSQL("UPDATE expenses SET source = 'LEGACY' WHERE id LIKE 'xlsx-%'")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN sent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN account TEXT")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN toAccount TEXT")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN matchedExpenseId TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `accounts` (`name` TEXT NOT NULL, `openingBalance` REAL NOT NULL, " +
+                        "`openingDay` TEXT NOT NULL, PRIMARY KEY(`name`))"
+                )
+                seedAccounts(db)
+            }
+        }
 
         /** Adds the training log of messages read; nothing existing changes. */
         val MIGRATION_7_8 = object : Migration(7, 8) {
@@ -279,9 +346,19 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "budgetsync.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
-                .build().also { instance = it }
+            instance ?: run {
+                val app = context.applicationContext
+                val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                        MIGRATION_8_9,
+                    )
+                    .addCallback(object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db)
+                    })
+                    .build()
+                db.also { instance = it }
+            }
         }
     }
 }

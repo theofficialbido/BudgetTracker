@@ -2,7 +2,10 @@ package com.bido.budgetsync.data
 
 import android.content.Context
 
-/** Small settings store: BaseCamp address and code (for app updates), SMS options, reminders and month dates. */
+/**
+ * Small settings store: BaseCamp address and code (for app updates), SMS options and each sender's
+ * account, the accounts last used, reminders and month dates. Opening balances are in the database ([AccountSetting]).
+ */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
 
@@ -91,6 +94,34 @@ class Prefs(context: Context) {
     var lastScanMs: Long
         get() = sp.getLong("lastScanMs", 0L)
         set(v) = sp.edit().putLong("lastScanMs", v).apply()
+
+    /** The account each ticked SMS sender's messages are about, as lines "sender=ACCOUNT". */
+    var senderAccounts: Map<String, String>
+        get() = (sp.getString("senderAccounts", "") ?: "").lines().mapNotNull { l ->
+            l.lastIndexOf('=').takeIf { it > 0 }?.let { i -> l.substring(0, i) to l.substring(i + 1) }
+        }.toMap()
+        set(v) = sp.edit().putString("senderAccounts", v.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
+    /** The account chosen for [sender] in Settings, or a guess from its name (QNB, HSBC), or null. */
+    fun accountFor(sender: String): String? =
+        senderAccounts.entries.firstOrNull { it.key.trim().equals(sender.trim(), ignoreCase = true) }?.value?.let { Accounts.normalize(it) }
+            ?: Accounts.guessForSender(sender)
+
+    fun setAccountFor(sender: String, account: String?) {
+        val rest = senderAccounts.filterKeys { !it.trim().equals(sender.trim(), ignoreCase = true) }
+        senderAccounts = if (account == null) rest else rest + (sender.trim() to account)
+    }
+
+    /** The account last used for spending and for income, offered first next time (Cash and QNB until then). */
+    var lastExpenseAccount: String
+        get() = Accounts.normalize(sp.getString("lastExpenseAccount", null)) ?: Accounts.firstDefault(income = false)
+        set(v) = sp.edit().putString("lastExpenseAccount", v).apply()
+
+    var lastIncomeAccount: String
+        get() = Accounts.normalize(sp.getString("lastIncomeAccount", null)) ?: Accounts.firstDefault(income = true)
+        set(v) = sp.edit().putString("lastIncomeAccount", v).apply()
+
+    fun lastAccount(income: Boolean) = if (income) lastIncomeAccount else lastExpenseAccount
 
     /** The old cached copy of Budget.xlsx. [LegacyImport] moves it into the database once and then clears it. */
     var cachedState: String?

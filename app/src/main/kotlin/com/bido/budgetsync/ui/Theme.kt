@@ -107,11 +107,16 @@ private val CategoryPalette = listOf(
     Color(0xFF8E24AA), Color(0xFF039BE5), Color(0xFFD81B60), Color(0xFF6D8B3A),
 )
 
-/** Each category keeps one colour, picked from its name, so it reads the same on every screen. Income is always green. */
+/**
+ * Each category keeps one colour, picked from its name, so it reads the same on every screen. Income is always green; a
+ * transfer between your own accounts is a neutral grey, since it is neither income nor spending.
+ */
 @Composable
-fun categoryColor(category: String): Color =
-    if (category.equals(com.bido.budgetsync.MainViewModel.INCOME, ignoreCase = true)) incomeColor()
-    else CategoryPalette[Math.floorMod(category.trim().lowercase().hashCode(), CategoryPalette.size)]
+fun categoryColor(category: String): Color = when {
+    category.equals(com.bido.budgetsync.MainViewModel.INCOME, ignoreCase = true) -> incomeColor()
+    category.equals(com.bido.budgetsync.MainViewModel.TRANSFER, ignoreCase = true) -> transferColor()
+    else -> CategoryPalette[Math.floorMod(category.trim().lowercase().hashCode(), CategoryPalette.size)]
+}
 
 /** Status colours that stay readable on the green banner. */
 fun onBannerStatus(status: String): Color = when (status) {

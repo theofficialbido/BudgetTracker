@@ -263,4 +263,83 @@ class CalcTest {
         assertEquals(listOf(100.0, 300.0, 50.0), h.map { it.spent })
         assertEquals(listOf(0.0, 5000.0, 0.0), h.map { it.income })
     }
+
+    // ---- accounts and transfers --------------------------------------------------------------------------------
+
+    private fun on(account: String?, date: String, cat: String, amount: Double, to: String? = null) =
+        Entry("k${n++}", LocalDate.parse(date), cat, "", amount, createdAt = n.toLong(), account = account, toAccount = to)
+
+    private fun transfer(date: String, amount: Double, from: String = Accounts.QNB, to: String = Accounts.HSBC) =
+        on(from, date, Calc.TRANSFER, amount, to)
+
+    @Test fun transfersAreNeitherSpendingNorIncome() {
+        val base = listOf(income("2026-09-01", 5000.0), e("2026-09-10", "Breakfast", 200.0))
+        val all = base + transfer("2026-09-05", 3000.0) + transfer("2026-08-20", 999.0)
+        val with = summarize(all)
+        val without = summarize(base)
+        assertEquals(without.total.actual, with.total.actual, 0.001)
+        assertEquals(without.incomeReceived, with.incomeReceived, 0.001)
+        assertEquals(without.left, with.left, 0.001)
+        assertEquals(without.carriedIn, with.carriedIn, 0.001)
+        assertEquals(without.categories.map { it.status }, with.categories.map { it.status })
+        // a transfer is not an orphan that lands in Other
+        assertEquals(0.0, with.categories.first { it.name == "Other" }.actual, 0.001)
+        assertNull("a month with only a transfer needs no decision", Calc.pendingClose(all, emptyList(), sep))
+    }
+
+    @Test fun transfersStayOutOfForecastTemplatesAndHistory() {
+        val spending = (1..10).map { e("2026-10-%02d".format(it), "Going out", 70.0) }
+        val transfers = (1..10).map { transfer("2026-10-%02d".format(it), 500.0) }
+        val f = forecast(spending + transfers)
+        val g = forecast(spending)
+        assertEquals(g.projectedTotal!!, f.projectedTotal!!, 0.001)
+        assertEquals(g.leftToSpend, f.leftToSpend, 0.001)
+        assertEquals(g.safePerDay, f.safePerDay, 0.001)
+        assertTrue(Calc.templates(transfers, oct10, income = false).isEmpty())
+        assertTrue(Calc.templates(transfers, oct10, income = true).isEmpty())
+        val h = Calc.history(spending + transfers, emptyList(), oct, count = 2, plans = plans)
+        assertEquals(listOf(0.0, 700.0), h.map { it.spent })
+        assertEquals(listOf(0.0, 0.0), h.map { it.income })
+    }
+
+    @Test fun templatesKeepTheirAccount() {
+        val rows = listOf(
+            on(Accounts.CASH, "2026-10-01", "Breakfast", 60.0), on(Accounts.TELDA, "2026-10-05", "Breakfast", 60.0),
+        )
+        assertEquals(Accounts.TELDA, Calc.templates(rows, oct10, income = false).single().account)
+    }
+
+    @Test fun balancesAddEverythingFromTheOpeningDay() {
+        val settings = listOf(
+            AccountSetting(Accounts.QNB, 10000.0, "2026-11-01"),
+            AccountSetting(Accounts.HSBC, 0.0, "2026-11-01"),
+            AccountSetting(Accounts.CASH, 100.0, "2026-11-10"),
+        )
+        val all = listOf(
+            on(Accounts.QNB, "2026-11-01", Calc.INCOME, 15000.0),           // salary into QNB
+            on(Accounts.QNB, "2026-10-31", Calc.INCOME, 99999.0),           // before the opening day
+            transfer("2026-11-02", 3000.0, Accounts.QNB, Accounts.HSBC),    // QNB -> HSBC
+            transfer("2026-11-12", 2000.0, Accounts.QNB, Accounts.CASH),    // QNB -> Cash (ATM)
+            transfer("2026-11-05", 500.0, Accounts.QNB, Accounts.CASH),     // before Cash's opening day: only QNB moves
+            on(Accounts.HSBC, "2026-11-03", "Going out", 1200.5),
+            on(Accounts.CASH, "2026-11-12", "Breakfast", 150.0),
+            on(Accounts.TELDA, "2026-11-20", "Going out", 300.0),
+            on(null, "2026-11-15", "Going out", 777.0),                     // from before accounts: moves nothing
+        )
+        val b = Calc.balances(all, settings, LocalDate.of(2026, 11, 1))
+        assertEquals(Accounts.ALL, b.map { it.name })
+        assertEquals(listOf(true, false, false, false), b.map { it.hub })
+        assertEquals(10000.0 + 15000 - 3000 - 2000 - 500, b[0].balance, 0.001)
+        assertEquals(3000.0 - 1200.5, b[1].balance, 0.001)
+        assertEquals(-300.0, b[2].balance, 0.001)                             // Telda had no row: 0 from the earliest entry
+        assertEquals(LocalDate.of(2026, 10, 31), b[2].openingDay)
+        assertEquals(100.0 + 2000 - 150, b[3].balance, 0.001)
+    }
+
+    @Test fun entriesOfAnAccountIncludeTransfersInAndOut() {
+        val all = listOf(transfer("2026-11-02", 10.0, Accounts.QNB, Accounts.CASH), on(Accounts.CASH, "2026-11-03", "Other", 5.0), on(Accounts.QNB, "2026-11-03", "Other", 5.0))
+        assertEquals(2, Calc.entriesOf(all, Accounts.CASH).size)
+        assertEquals(2, Calc.entriesOf(all, Accounts.QNB).size)
+        assertEquals(0, Calc.entriesOf(all, Accounts.TELDA).size)
+    }
 }

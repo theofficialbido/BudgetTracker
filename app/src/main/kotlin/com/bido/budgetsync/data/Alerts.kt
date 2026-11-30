@@ -144,7 +144,7 @@ object Alerts {
     fun reminderTime(context: Context): LocalTime = LocalTime.of(Prefs(context).reminderHour.coerceIn(0, 23), 0)
 
     private fun postReminder(context: Context, entries: List<Entry>, today: LocalDate) {
-        val todays = entries.filter { !it.isIncome && it.date == today }
+        val todays = entries.filter { it.isSpending && it.date == today }
         val (title, text) = AlertRules.reminderText(todays.size, todays.sumOf { it.amount })
         post(context, id = 9001, title = title, text = text, openAdd = true)
     }
@@ -156,6 +156,9 @@ object Alerts {
     }
 
     private fun money(v: Double) = String.format(java.util.Locale.US, "%,.0f", v)
+
+    /** A one-off note, for example that a reversal took an item out of To review. Silent without permission. */
+    fun note(context: Context, id: Int, title: String, text: String) = post(context, id, title, text)
 
     /** [openAdd] makes a tap on the notification open the Add expense screen directly. */
     private fun post(context: Context, id: Int, title: String, text: String, openAdd: Boolean = false) {

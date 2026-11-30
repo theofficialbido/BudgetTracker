@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.bido.budgetsync.ui.AccountScreen
 import com.bido.budgetsync.ui.AddExpenseScreen
 import com.bido.budgetsync.ui.BudgetTheme
 import com.bido.budgetsync.ui.CategoryDetailScreen
@@ -25,7 +26,7 @@ import com.bido.budgetsync.ui.LocalCategoryEmojis
 import com.bido.budgetsync.ui.ReviewScreen
 import com.bido.budgetsync.ui.SettingsScreen
 
-enum class Screen { HOME, ADD, CATEGORY, HISTORY, REVIEW, SETTINGS }
+enum class Screen { HOME, ADD, CATEGORY, HISTORY, REVIEW, SETTINGS, ACCOUNT }
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -68,6 +69,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     var addIncome by rememberSaveable { mutableStateOf(false) }
     var selectedCategory by rememberSaveable { mutableStateOf("") }
     var selectedMonth by rememberSaveable { mutableStateOf("") }   // "" means the current month
+    var selectedAccount by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
     val categories by vm.categories.collectAsState()
     val emojis by vm.categoryEmojis.collectAsState()
@@ -89,13 +91,14 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
                 onCategory = { name -> selectedCategory = name; selectedMonth = ""; screen = Screen.CATEGORY },
                 onHistory = { screen = Screen.HISTORY },
                 onReview = { screen = Screen.REVIEW },
+                onAccount = { name -> selectedAccount = name; screen = Screen.ACCOUNT },
                 onSettings = { screen = Screen.SETTINGS },
             )
             Screen.ADD -> AddExpenseScreen(
                 vm = vm,
                 categories = categories,
                 startAsIncome = addIncome,
-                onSave = { amount, cat, desc, date -> vm.addEntry(amount, cat, desc, date); screen = Screen.HOME },
+                onSave = { amount, cat, desc, date, account, to -> vm.addEntry(amount, cat, desc, date, account, to); screen = Screen.HOME },
                 onBack = { screen = Screen.HOME },
             )
             Screen.CATEGORY -> CategoryDetailScreen(
@@ -110,6 +113,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
             )
             Screen.REVIEW -> ReviewScreen(vm, categories, onBack = { screen = Screen.HOME })
             Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
+            Screen.ACCOUNT -> AccountScreen(vm, selectedAccount, categories, onBack = { screen = Screen.HOME })
         }
     }
 }

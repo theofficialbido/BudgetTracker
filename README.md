@@ -1,6 +1,6 @@
 # Budget Tracker
 
-An Android expense and income tracker. Everything is stored on the phone: entries, plans, categories, month-end decisions and which days each month covers. It needs no laptop and no spreadsheet to work.
+An Android expense and income tracker. Everything is stored on the phone: entries, accounts, plans, categories, month-end decisions and which days each month covers. It needs no laptop and no spreadsheet to work.
 
 BaseCamp, the Windows app that also serves the ToDo app, is used for one thing only: delivering new builds of this app (Settings, App updates).
 
@@ -12,7 +12,9 @@ BaseCamp, the Windows app that also serves the ToDo app, is used for one thing o
 - Totals, statuses, daily allowance and forecast are worked out on the phone.
 - Edit or delete any entry, add your own categories, change any category's name and emoji, set a plan per category, see where each category's money went, and browse past months.
 - **Month dates:** a month can start early (e.g. October from 25 September) or end early (October on the 27th, so November starts on the 28th). The month keeps its name and its statistics; only the days it covers change. Use the calendar button on Home.
-- Bank SMS detection with a review screen and Telda notification reading (spending, plus incoming money such as IPN transfers, which is saved as income), a training log of the messages read that can be exported as a zip from Settings, a home-screen widget, launcher shortcuts, optional alerts and an evening reminder.
+- **Accounts:** QNB (the main account that funds the others), HSBC, Telda and Cash. Every entry says which account it was paid from or arrived in, and Home shows each balance (opening balance plus everything from its opening day; set both in Settings, Accounts, or by tapping an account). Moving money between your own accounts is a **transfer** ("QNB → HSBC"): it changes the two balances and is never counted as spending or income.
+- Bank SMS detection with a review screen and Telda notification reading (spending, plus incoming money such as IPN transfers, which is saved as income), a training log of the messages read that can be exported as a zip from Settings, a home-screen widget, launcher shortcuts, optional alerts and an evening reminder. Each SMS sender is tied to an account; a cash withdrawal from QNB is offered as a transfer to Cash, and money sent from QNB that arrives on HSBC or Telda becomes one transfer.
+- **Reversals:** a bank SMS or Telda notification saying a transaction was reversed is never income. It takes the matching item out of To review, or asks whether to delete the matching saved expense.
 
 ## Moving off Budget.xlsx
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.16
+
+### Added
+- **Accounts:** QNB, HSBC, Telda and Cash, always in that order. QNB is the main account that funds the others. Every entry now says which account it was paid from (or, for income, which account it arrived in): pick it with the chips on Add, in the entry editor and on each card in To review. Each kind starts on the account you used last time (Cash for spending and QNB for income the first time). Quick-add chips keep their account. Income rows show it, for example "Salary · QNB".
+- **Balances:** Home shows the four balances just under the banner. Tap one to see its balance, change its opening balance and day, and list everything paid from or into it. Settings, Accounts sets the same. A balance is the opening balance plus every entry from the opening day on. Entries saved before this update have no account and move no balance.
+- **Transfers:** Add has a third choice, Transfer, with From (QNB unless changed) and To. A transfer shows as "QNB → HSBC" in grey and is never counted as spending or income: totals, statuses, left to spend, the daily allowance, the forecast, quick add, History, the category screens and the widget all leave it out.
+- **Bank SMS and accounts:** each sender you tick in Settings gets an account. Senders called QNB or HSBC get theirs straight away; choose the others. Telda notifications are always Telda.
+  - A cash withdrawal from QNB waits in To review as a transfer from QNB to Cash, with "It's spending instead" if it was not.
+  - Money sent from QNB and the same amount arriving on HSBC or Telda within 3 days, in either order, become one transfer card. If one half was already saved, the card offers "This is a transfer from QNB to HSBC", which turns the saved entry into the transfer.
+  - Any spending or income card has "It's a transfer between my accounts".
+- **Reversals:** a bank SMS or Telda notification saying a transaction was reversed ("has been reversed", "reversal", "تم عكس العملية", "تم إلغاء العملية") is no longer saved as income.
+  - If the reversed transaction is still waiting in To review (same amount within 14 days), it is removed automatically and a notification says so.
+  - If it was already saved, To review asks "Reversal of 500 EGP. Delete the matching expense (Dinner, Talabat, 28 Nov)?" with Delete expense and Keep.
+  - Otherwise the reversal is only kept in the training log. Refunds and cashback still count as incoming money.
+- Jarvis: `addExpense` takes an optional `account`, and `listAccounts` returns each account's name, whether it is the hub, and its balance.
+- The training log export's entries.csv has account, toAccount, place (merchant or payer) and source (MANUAL, SMS, TELDA, QUICK_ADD, ASSISTANT, LEGACY) columns. The reasons in messages.jsonl now include REVERSAL and REVERSAL_NO_MATCH, and the outcomes include REVERSED and MERGED.
+
+### Changed
+- "Transfer" is reserved, like "Income", and can't be used as a category name.
+
 ## 1.15
 
 ### Added

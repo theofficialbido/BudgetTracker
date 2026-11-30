@@ -28,9 +28,13 @@ import java.time.YearMonth
  *   renames honoured, Income last). planned is the monthly plan for the current month.
  * - `monthSummary` (extras `month` "yyyy-MM", default current): json `{month, income, spent, planned, remaining,
  *   categories:[{name, emoji, planned, spent, remaining}]}`; from [Calc.summarize], as on Home.
- * - `recentExpenses` (extras `n` Int, default 10, max 100): json `[{id, date, category, description, amount}]`, newest first.
+ * - `recentExpenses` (extras `n` Int, default 10, max 100): json `[{id, date, category, description, amount, account}]`,
+ *   newest first. category "Transfer" is a move between two of your accounts, not spending.
  * - `addExpense` (extras `date` "yyyy-MM-dd" default today, `category` required (case-insensitive match, else ok=false
- *   listing valid names), `description` optional, `amount` Double required > 0): json `{id}`.
+ *   listing valid names), `description` optional, `amount` Double required > 0, `account` optional: QNB, HSBC, Telda or Cash,
+ *   case-insensitive, else ok=false; when left out, the account last used for that kind): json `{id}`.
+ * - `listAccounts`: json `[{name, hub, balance, openingBalance, openingDay}]`, the four accounts in order (QNB is the hub),
+ *   with the balance the app shows.
  * - anything else: ok=false, error "unknown method".
  */
 class AssistantProvider : ContentProvider() {
@@ -66,19 +70,26 @@ class AssistantProvider : ContentProvider() {
         }
         "recentExpenses" -> AssistantApi.recentJson(db.expenseDao().allNow(), AssistantApi.parseCount(extras?.get("n"))).toString()
         "addExpense" -> addExpense(extras)
+        "listAccounts" -> AssistantApi.accountsJson(
+            Calc.balances(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now()),
+        ).toString()
         else -> null
     }
 
     private suspend fun addExpense(extras: Bundle?): String {
         val parsed = AssistantApi.parseAdd(
             extras?.getString("date"), extras?.getString("category"), extras?.getString("description"),
-            extras?.get("amount"), db.customCategoryDao().allNow(), LocalDate.now(),
+            extras?.get("amount"), db.customCategoryDao().allNow(), LocalDate.now(), extras?.getString("account"),
         )
         val entry = when (parsed) {
             is AssistantApi.Parsed.Ok -> parsed.entry
             is AssistantApi.Parsed.Error -> throw ApiError(parsed.message)
         }
-        val expense = Expense(date = entry.date.toString(), category = entry.category, description = entry.description, amount = entry.amount)
+        val income = entry.category == Calc.INCOME
+        val expense = Expense(
+            date = entry.date.toString(), category = entry.category, description = entry.description, amount = entry.amount,
+            account = entry.account ?: Prefs(context!!).lastAccount(income), source = Expense.SOURCE_ASSISTANT,
+        )
         db.expenseDao().insert(expense)
         // the same side effects as MainViewModel.addEntry
         BudgetWidget.refresh(context!!)

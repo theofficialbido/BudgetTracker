@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
+import com.bido.budgetsync.data.AccountBalance
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategorySummary
 import com.bido.budgetsync.data.Entry
@@ -93,6 +95,7 @@ fun HomeScreen(
     onCategory: (String) -> Unit,
     onHistory: () -> Unit,
     onReview: () -> Unit,
+    onAccount: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     val summary by vm.summary.collectAsState()
@@ -105,6 +108,7 @@ fun HomeScreen(
     val pending by vm.pending.collectAsState()
     val update by vm.update.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
+    val balances by vm.balances.collectAsState()
     val haptics = LocalHapticFeedback.current
 
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -164,6 +168,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "summary") { BalanceBanner(summary, onHistory, onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "accounts") { AccountsCard(balances, onAccount, Side) }
 
                 pendingClose?.let { p ->
                     item(key = "close") {
@@ -234,7 +239,7 @@ fun HomeScreen(
 
                 item(key = "recent-title") { SectionTitle("Recent", Side) }
                 item(key = "filters") {
-                    val options = listOf<String?>(null, MainViewModel.INCOME) + categories
+                    val options = listOf<String?>(null, MainViewModel.INCOME, MainViewModel.TRANSFER) + categories
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(options) { o ->
                             FilterChip(selected = filter == o, onClick = { filter = o }, label = { Text(o ?: "All") })
@@ -436,6 +441,8 @@ fun IconBadge(category: String) {
     ) { CategoryGlyph(category, 24.dp, color) }
 }
 
+
+/** One line per entry. Income shows the account it arrived in; a transfer shows "QNB → HSBC" in grey, as neither income nor spending. */
 @Composable
 fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
     AppCard(modifier.clickable(onClick = onClick)) {
@@ -445,15 +452,56 @@ fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(e.description.ifBlank { e.category }, maxLines = 1, fontSize = 16.sp)
                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CategoryTag(e.category, Modifier.widthIn(max = 150.dp))
+                    if (e.isTransfer) {
+                        Text(transferLabel(e.account, e.toAccount), fontSize = 12.sp, color = transferColor(), fontWeight = FontWeight.Medium)
+                    } else {
+                        CategoryTag(e.category, Modifier.widthIn(max = 150.dp))
+                        e.account?.let {
+                            Text(" · $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
                 }
             }
             Text(
                 (if (e.isIncome) "+" else "") + moneyPrecise(e.amount),
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                color = if (e.isIncome) incomeColor() else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    e.isIncome -> incomeColor()
+                    e.isTransfer -> transferColor()
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
                 modifier = Modifier.padding(start = 8.dp),
             )
+        }
+    }
+}
+
+/** The four accounts' balances, side by side just under the banner. Tap one to see it. */
+@Composable
+private fun AccountsCard(balances: List<AccountBalance>, onAccount: (String) -> Unit, modifier: Modifier = Modifier) {
+    AppCard(modifier) {
+        Row(Modifier.padding(vertical = 6.dp, horizontal = 4.dp)) {
+            balances.forEach { b ->
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onAccount(b.name) }
+                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        accountIcon(b.name), null, Modifier.size(20.dp),
+                        tint = if (b.hub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        money(b.balance), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1,
+                        color = if (b.balance < 0) statusColor("OVER") else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Text(b.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
         }
     }
 }

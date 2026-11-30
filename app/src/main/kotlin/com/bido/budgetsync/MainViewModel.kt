@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.bido.budgetsync.data.AccountBalance
+import com.bido.budgetsync.data.AccountSetting
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.Calc
@@ -116,6 +119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val INCOME = Calc.INCOME
+        const val TRANSFER = Calc.TRANSFER
     }
 
     fun onOpen() {
@@ -241,7 +245,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One-tap logging of a repeated entry, dated today. Undo takes it back. */
     fun quickAdd(t: Calc.Template) {
         viewModelScope.launch {
-            val e = Expense(date = LocalDate.now().toString(), category = t.category, description = t.description, amount = t.amount)
+            val income = t.category == INCOME
+            val e = Expense(
+                date = LocalDate.now().toString(), category = t.category, description = t.description, amount = t.amount,
+                account = t.account ?: prefs.lastAccount(income), source = Expense.SOURCE_QUICK_ADD,
+            )
             db.expenseDao().insert(e)
             refreshWidget()
             say("Added ${t.label}") {
@@ -257,8 +265,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- changing entries that are already saved ---------------------------------------------------------------
 
     /** Returns an error to show, or null when the change was made. */
-    suspend fun saveEdit(entry: Entry, date: LocalDate, category: String, description: String, amount: Double): String? {
-        if (db.expenseDao().edit(entry.key, date.toString(), category, description, amount) == 0) return "This entry no longer exists."
+    suspend fun saveEdit(
+        entry: Entry, date: LocalDate, category: String, description: String, amount: Double, account: String?, toAccount: String?,
+    ): String? {
+        val transfer = category == TRANSFER
+        if (transfer && (account == null || toAccount == null || account == toAccount)) return "Pick two different accounts."
+        val to = if (transfer) toAccount else null
+        if (db.expenseDao().edit(entry.key, date.toString(), category, description, amount, account, to) == 0) return "This entry no longer exists."
         say("Saved")
         refreshWidget()
         return null
@@ -299,14 +312,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { Alerts.snapshot(getApplication()) } }
     }
 
-    /** Expenses and income share one path; income is just the category "Income". */
-    fun addEntry(amount: Double, category: String, description: String, date: LocalDate) {
+    /**
+     * Expenses, income and transfers share one path; income and transfers are just the categories "Income" and "Transfer".
+     * [account] is where it was paid from / arrived in / left, [toAccount] where a transfer arrived.
+     */
+    fun addEntry(amount: Double, category: String, description: String, date: LocalDate, account: String?, toAccount: String? = null) {
+        val transfer = category == TRANSFER
+        if (!transfer && account != null) rememberAccount(category == INCOME, account)
         viewModelScope.launch {
-            db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description, amount = amount))
-            say(if (category == INCOME) "Income saved" else "Expense saved")
+            db.expenseDao().insert(
+                Expense(
+                    date = date.toString(), category = category, description = description, amount = amount,
+                    account = account, toAccount = if (transfer) toAccount else null,
+                )
+            )
+            say(
+                when {
+                    transfer -> "Transfer saved"
+                    category == INCOME -> "Income saved"
+                    else -> "Expense saved"
+                }
+            )
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
         }
+    }
+
+    // ---- accounts -----------------------------------------------------------------------------------------------
+
+    /** Opening balance and day of each account (the four fixed ones, filled in when never set). */
+    val accountSettings: StateFlow<List<AccountSetting>> = db.accountDao().all().map { Accounts.settings(it, LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Accounts.settings(emptyList(), LocalDate.now()))
+
+    /** The four balances, as on Home. */
+    val balances: StateFlow<List<AccountBalance>> = combine(entries, db.accountDao().all()) { e, a -> Calc.balances(e, a, LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.balances(emptyList(), emptyList(), LocalDate.now()))
+
+    /** The account offered first for new income or spending: the one used last time. */
+    fun lastAccount(income: Boolean): String = prefs.lastAccount(income)
+
+    private fun rememberAccount(income: Boolean, account: String) {
+        if (income) prefs.lastIncomeAccount = account else prefs.lastExpenseAccount = account
+    }
+
+    fun setOpening(account: String, balance: Double, day: LocalDate) {
+        viewModelScope.launch {
+            db.accountDao().upsert(AccountSetting(account, balance, day.toString()))
+            say("$account opening balance saved")
+        }
+    }
+
+    private val _senderAccounts = MutableStateFlow(prefs.senderAccounts)
+    /** The account each ticked SMS sender is about. */
+    val senderAccounts = _senderAccounts.asStateFlow()
+
+    fun senderAccount(sender: String): String? = prefs.accountFor(sender)
+
+    fun setSenderAccount(sender: String, account: String?) {
+        prefs.setAccountFor(sender, account)
+        _senderAccounts.value = prefs.senderAccounts
     }
 
     /** Returns an error message to show, or null when the category was saved. */
@@ -348,7 +412,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun nameError(name: String, except: String? = null): String? = when {
         name.isEmpty() || name.length > 40 -> "Use 1 to 40 characters"
-        name.equals(INCOME, ignoreCase = true) -> "That category already exists"
+        name.equals(INCOME, ignoreCase = true) || name.equals(TRANSFER, ignoreCase = true) -> "That category already exists"
         categories.value.any { it.equals(name, ignoreCase = true) && !it.equals(except, ignoreCase = true) } -> "That category already exists"
         else -> null
     }
@@ -358,15 +422,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         entries.value.filter { it.category == category }.sortedByDescending { it.createdAt }
             .map { it.description.trim() }.filter { it.isNotBlank() }.distinct().take(5)
 
-    /** Saves a reviewed bank message. Incoming money is always saved as Income, whatever [category] says. */
-    fun confirmPending(p: PendingSms, amount: Double, description: String, category: String) {
-        val saveAs = if (p.incoming) INCOME else category
+    /**
+     * Saves a reviewed bank message. Incoming money is always saved as Income unless it was turned into a transfer;
+     * [category] "Transfer" saves a move from [account] to [toAccount].
+     */
+    fun confirmPending(p: PendingSms, amount: Double, description: String, category: String, account: String?, toAccount: String?) {
+        val transfer = category == TRANSFER
+        val saveAs = when {
+            transfer -> TRANSFER
+            p.incoming -> INCOME
+            else -> category
+        }
+        if (!transfer && account != null) rememberAccount(saveAs == INCOME, account)
         viewModelScope.launch {
             val date = Instant.ofEpochMilli(p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-            db.expenseDao().insert(Expense(date = date.toString(), category = saveAs, description = description, amount = amount))
+            db.expenseDao().insert(
+                Expense(
+                    date = date.toString(), category = saveAs, description = description, amount = amount,
+                    account = account, toAccount = if (transfer) toAccount else null, place = p.merchant,
+                    source = if (p.sender == TeldaNotifications.SENDER) Expense.SOURCE_TELDA else Expense.SOURCE_SMS,
+                )
+            )
             db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
             runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, amount, description, saveAs) }
-            say(if (saveAs == INCOME) "Income confirmed" else "Expense confirmed")
+            say(
+                when (saveAs) {
+                    TRANSFER -> "Transfer saved"
+                    INCOME -> "Income confirmed"
+                    else -> "Expense confirmed"
+                }
+            )
+            refreshWidget()
+        }
+    }
+
+    /** A reversal card's "Delete expense": the reversed expense is removed, like any other delete. */
+    fun applyReversal(p: PendingSms) {
+        val id = p.matchedExpenseId ?: return dismissPending(p)
+        viewModelScope.launch {
+            db.expenseDao().delete(id)
+            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            runCatching { TrainingLog.outcome(getApplication(), p.key, com.bido.budgetsync.sms.MessageIntake.REVERSED, p.amount, "", "") }
+            say("Expense deleted")
+            refreshWidget()
+            runCatching { Alerts.snapshot(getApplication()) }
+        }
+    }
+
+    /**
+     * "This is a transfer from QNB to HSBC": the half already saved (an expense from QNB or income on the other account)
+     * becomes the transfer, and this message is done.
+     */
+    fun acceptTransferPair(p: PendingSms) {
+        val id = p.matchedExpenseId ?: return
+        val to = p.toAccount ?: return
+        viewModelScope.launch {
+            db.expenseDao().makeTransfer(id, Accounts.HUB, to)
+            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, p.amount, "", TRANSFER) }
+            say("Saved as a transfer from ${Accounts.HUB} to $to")
             refreshWidget()
         }
     }
@@ -445,6 +559,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             // look back over the last week for messages from a newly ticked sender
             prefs.lastScanMs = 0L
+            // QNB and HSBC senders get their account straight away; the rest wait for a choice in Settings
+            if (prefs.senderAccounts.keys.none { SmsInboxScanner.sameSender(it, sender) }) {
+                Accounts.guessForSender(sender)?.let { setSenderAccount(sender, it) }
+            }
             viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication()) } }
         }
     }

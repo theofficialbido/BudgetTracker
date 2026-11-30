@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bido.budgetsync.MainViewModel
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Amounts
 import com.bido.budgetsync.data.Entry
 import kotlinx.coroutines.launch
@@ -65,6 +66,10 @@ import java.time.ZoneOffset
 fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val income = entry.isIncome
+    val transfer = entry.isTransfer
+    // Old entries have no account; one can be picked now (spending defaults to the last used account).
+    var account by remember(entry.key) { mutableStateOf(entry.account ?: if (transfer) Accounts.HUB else null) }
+    var toAccount by remember(entry.key) { mutableStateOf(entry.toAccount ?: if (transfer) Accounts.CASH else null) }
     var amount by remember(entry.key) { mutableStateOf(java.math.BigDecimal.valueOf(entry.amount).stripTrailingZeros().toPlainString()) }
     var description by remember(entry.key) { mutableStateOf(entry.description) }
     var category by remember(entry.key) { mutableStateOf(categories.firstOrNull { it.equals(entry.category, true) } ?: entry.category) }
@@ -98,10 +103,14 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(if (income) MainViewModel.INCOME else category)
+                IconBadge(if (income || transfer) entry.category else category)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    if (income) "Edit income" else "Edit expense",
+                    when {
+                        transfer -> "Edit transfer"
+                        income -> "Edit income"
+                        else -> "Edit expense"
+                    },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                 )
             }
@@ -114,7 +123,16 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                 value = description, onValueChange = { description = it }, label = { Text(if (income) "Source" else "Description") },
                 singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
             )
-            if (!income) {
+            if (transfer) {
+                Text("From", style = MaterialTheme.typography.titleSmall)
+                AccountChips(account, { account = it; if (toAccount == it) toAccount = Accounts.ALL.first { a -> a != it } })
+                Text("To", style = MaterialTheme.typography.titleSmall)
+                AccountChips(toAccount, { toAccount = it }, disabled = account)
+            } else {
+                Text(if (income) "Received in" else "Paid from", style = MaterialTheme.typography.titleSmall)
+                AccountChips(account, { account = it })
+            }
+            if (!income && !transfer) {
                 Text("Category", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     categories.forEach { c ->
@@ -134,7 +152,10 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
-                onClick = { run { vm.saveEdit(entry, date, if (income) MainViewModel.INCOME else category, description.trim(), value!!) } },
+                onClick = {
+                    val saveAs = if (income || transfer) entry.category else category
+                    run { vm.saveEdit(entry, date, saveAs, description.trim(), value!!, account, toAccount) }
+                },
                 enabled = value != null && value > 0 && !busy,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text(if (busy) "Saving…" else "Save changes") }

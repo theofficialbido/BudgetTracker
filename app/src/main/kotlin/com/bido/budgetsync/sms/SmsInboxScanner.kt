@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
-import com.bido.budgetsync.data.AppDatabase
-import com.bido.budgetsync.data.PendingSms
 import com.bido.budgetsync.data.Prefs
 import com.bido.budgetsync.data.TrainingLog
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +18,10 @@ object SmsInboxScanner {
 
     fun sameSender(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
 
-    /** Turn one message into a pending item if it comes from a chosen sender and looks like spending, or incoming money when that is on. */
+    /**
+     * Turn one message into a pending item if it comes from a chosen sender and looks like spending, or incoming money when
+     * that is on, or handle it as a reversal. The item carries the account chosen for the sender in Settings.
+     */
     suspend fun consider(context: Context, sender: String, body: String, receivedAt: Long) {
         val prefs = Prefs(context)
         if (prefs.senders.none { sameSender(it, sender) }) return
@@ -28,15 +29,9 @@ object SmsInboxScanner {
         // The broadcast and the inbox record the same message with slightly different times, so the time is not part of
         // the identity: same sender and same text within a few minutes is one message, however many times it is seen.
         val hash = body.trim().hashCode()
-        val pending = verdict.parsed?.let { parsed ->
-            val item = PendingSms(
-                "$sender|$receivedAt|$hash", sender, parsed.amount, parsed.merchant, receivedAt, bodyHash = hash,
-                incoming = parsed.incoming, ipn = parsed.ipn,
-            )
-            val dao = AppDatabase.get(context).pendingSmsDao()
-            if (dao.insertIfNew(item)) item else dao.findSame(sender, hash, receivedAt)
-        }
-        TrainingLog.record(context, TrainingLog.SMS, sender, body, receivedAt, hash, verdict, pending)
+        MessageIntake.take(
+            context, TrainingLog.SMS, sender, sender, "$sender|$receivedAt|$hash", body, receivedAt, hash, verdict, prefs.accountFor(sender),
+        )
     }
 
     /**

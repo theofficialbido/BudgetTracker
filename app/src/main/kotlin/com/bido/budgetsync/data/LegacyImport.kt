@@ -33,6 +33,7 @@ object LegacyImport {
             if (left > 0) { unmatched[key] = left - 1; null }
             else Expense(
                 id = "xlsx-${r.order}", date = r.date, category = r.category, description = r.description, amount = r.amount,
+                source = Expense.SOURCE_LEGACY,
                 // after the day's own entries, in the order they sat in the workbook
                 createdAt = runCatching { LocalDate.parse(r.date).toEpochDay() * 86_400_000L }.getOrDefault(0L) + r.order,
             )

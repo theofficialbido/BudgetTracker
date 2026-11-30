@@ -3,7 +3,10 @@ package com.bido.budgetsync.data
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** One dated entry. Income has category [Calc.INCOME]. [key] is the id of the stored entry. */
+/**
+ * One dated entry. Income has category [Calc.INCOME], a move between your own accounts has [Calc.TRANSFER]. [key] is the
+ * id of the stored entry. [account] is where it was paid from / arrived in / left; [toAccount] is where a transfer arrived.
+ */
 data class Entry(
     val key: String,
     val date: LocalDate?,
@@ -11,9 +14,19 @@ data class Entry(
     val description: String,
     val amount: Double,
     val createdAt: Long = 0L,
+    val account: String? = null,
+    val toAccount: String? = null,
+    val place: String = "",
+    val source: String = Expense.SOURCE_MANUAL,
 ) {
     val isIncome get() = category.equals(Calc.INCOME, ignoreCase = true)
+    /** Money moved between your own accounts: never spending and never income. */
+    val isTransfer get() = category.equals(Calc.TRANSFER, ignoreCase = true)
+    val isSpending get() = !isIncome && !isTransfer
 }
+
+/** What one account holds: its opening balance plus everything dated on or after its opening day. */
+data class AccountBalance(val name: String, val hub: Boolean, val openingBalance: Double, val openingDay: LocalDate, val balance: Double)
 
 data class CategorySummary(
     val name: String,
@@ -44,6 +57,8 @@ data class PendingClose(val month: YearMonth, val balance: Double)
 /** Works out the budget numbers on the phone from the entries, plans and month-end decisions stored here. */
 object Calc {
     const val INCOME = "Income"
+    /** The category of a move between your own accounts. It is left out of every budget figure. */
+    const val TRANSFER = "Transfer"
     const val WATCH_AT = 0.8
     const val OVER_AT = 1.0
     /** Catches entries whose category no longer exists, so it always keeps this name. */
@@ -51,7 +66,39 @@ object Calc {
     val DEFAULT_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", OTHER)
 
     fun entries(local: List<Expense>): List<Entry> =
-        local.map { Entry(it.id, parse(it.date), it.category, it.description, it.amount, it.createdAt) }
+        local.map {
+            Entry(it.id, parse(it.date), it.category, it.description, it.amount, it.createdAt, it.account, it.toAccount, it.place, it.source)
+        }
+
+    // ---- accounts --------------------------------------------------------------------------------------------------
+
+    /** How much an entry moves [account]: income in +, spending out -, transfer out -, transfer in +. */
+    fun effectOn(e: Entry, account: String): Double {
+        val from = e.account?.equals(account, ignoreCase = true) == true
+        val to = e.toAccount?.equals(account, ignoreCase = true) == true
+        return when {
+            e.isTransfer -> (if (to) e.amount else 0.0) - (if (from) e.amount else 0.0)
+            e.isIncome -> if (from) e.amount else 0.0
+            else -> if (from) -e.amount else 0.0
+        }
+    }
+
+    /**
+     * The four accounts' balances, in their fixed order: each one's opening balance plus every entry dated on or after its
+     * opening day that moved money in or out of it. Entries without an account (from before accounts) change nothing.
+     * An account never set up starts at 0 from the earliest entry (or [fallbackDay]), so nothing of it is left out.
+     */
+    fun balances(entries: List<Entry>, settings: List<AccountSetting>, fallbackDay: LocalDate): List<AccountBalance> =
+        Accounts.settings(settings, minOf(fallbackDay, entries.mapNotNull { it.date }.minOrNull() ?: fallbackDay)).map { s ->
+            val day = parse(s.openingDay) ?: fallbackDay
+            val moved = entries.filter { it.date != null && !it.date.isBefore(day) }.sumOf { effectOn(it, s.name) }
+            AccountBalance(s.name, s.name == Accounts.HUB, s.openingBalance, day, s.openingBalance + moved)
+        }
+
+    /** Entries that touch [account], from or to. */
+    fun entriesOf(entries: List<Entry>, account: String): List<Entry> = entries.filter {
+        it.account.equals(account, ignoreCase = true) || (it.isTransfer && it.toAccount.equals(account, ignoreCase = true))
+    }
 
     fun closings(local: List<MonthClosing>): List<Closing> = local.mapNotNull { c ->
         runCatching { Closing(YearMonth.parse(c.month), c.reset, c.invested, c.splurged) }.getOrNull()
@@ -95,8 +142,8 @@ object Calc {
         val all = (base + added).distinctBy { it.first.trim().lowercase() }
         val customNames = added.map { it.first }.toSet()
 
-        val inMonth = entries.filter { it.date != null && bounds.monthOf(it.date) == month }
-        val spending = inMonth.filter { !it.isIncome }
+        val inMonth = entries.filter { !it.isTransfer && it.date != null && bounds.monthOf(it.date) == month }
+        val spending = inMonth.filter { it.isSpending }
         // An entry whose category no longer exists counts under "Other".
         val orphans = spending.filter { s -> all.none { it.first.equals(s.category, true) } }.sumOf { it.amount }
 
@@ -121,9 +168,9 @@ object Calc {
         entries.filter { it.isIncome && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
 
     private fun spent(entries: List<Entry>, m: YearMonth, b: MonthBounds) =
-        entries.filter { !it.isIncome && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
+        entries.filter { it.isSpending && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
 
-    private fun firstMonth(entries: List<Entry>, b: MonthBounds): YearMonth? = entries.mapNotNull { it.date }.minOrNull()?.let { b.monthOf(it) }
+    private fun firstMonth(entries: List<Entry>, b: MonthBounds): YearMonth? = entries.filter { !it.isTransfer }.mapNotNull { it.date }.minOrNull()?.let { b.monthOf(it) }
 
     /**
      * What carries into [month] from everything before it. Each earlier month hands on what it ended with, unless it was
@@ -147,7 +194,7 @@ object Calc {
         while (m < current) {
             val end = opening + received(entries, m, bounds) - spent(entries, m, bounds)
             val closed = closings.any { it.month == m }
-            val busy = entries.any { it.date != null && bounds.monthOf(it.date) == m }
+            val busy = entries.any { !it.isTransfer && it.date != null && bounds.monthOf(it.date) == m }
             if (!closed && busy && Math.abs(end) >= 0.5) return PendingClose(m, end)
             opening = if (closings.any { it.month == m && it.reset }) 0.0 else end
             m = m.plusMonths(1)
@@ -157,7 +204,8 @@ object Calc {
 
     // ---- templates: the entries you repeat -------------------------------------------------------------------------
 
-    data class Template(val category: String, val description: String, val amount: Double, val count: Int) {
+    /** [account] is the account of the newest of the repeated entries; quick add saves there again. */
+    data class Template(val category: String, val description: String, val amount: Double, val count: Int, val account: String? = null) {
         val label get() = listOf(description.ifBlank { category }, moneyText(amount)).joinToString(" · ")
     }
 
@@ -168,12 +216,13 @@ object Calc {
     fun templates(entries: List<Entry>, today: LocalDate, income: Boolean, limit: Int = 6): List<Template> {
         val since = today.minusDays(90)
         return entries
-            .filter { it.isIncome == income && it.date != null && !it.date.isBefore(since) && it.amount > 0 }
+            .filter { !it.isTransfer && it.isIncome == income && it.date != null && !it.date.isBefore(since) && it.amount > 0 }
             .groupBy { Triple(it.category.lowercase(), it.description.trim().lowercase(), Math.round(it.amount * 100)) }
             .filterValues { it.size >= 2 }
             .map { (_, list) ->
                 val newest = list.maxBy { it.date!! }
-                Template(newest.category, newest.description.trim(), newest.amount, list.size) to newest.date!!
+                val latest = list.maxWith(compareBy<Entry> { it.date!! }.thenBy { it.createdAt })
+                Template(newest.category, newest.description.trim(), newest.amount, list.size, latest.account) to newest.date!!
             }
             .sortedWith(compareByDescending<Pair<Template, LocalDate>> { it.first.count }.thenByDescending { it.second })
             .map { it.first }
@@ -209,7 +258,7 @@ object Calc {
         val summary = summarize(entries, custom, month, plans, closings, bounds)
         val elapsed = (today.toEpochDay() - bounds.start(month).toEpochDay()).toInt() + 1
         val daysAfterToday = (bounds.length(month) - elapsed).coerceAtLeast(0)
-        val spending = entries.filter { !it.isIncome && it.date != null && bounds.monthOf(it.date) == month && !it.date.isAfter(today) }
+        val spending = entries.filter { it.isSpending && it.date != null && bounds.monthOf(it.date) == month && !it.date.isAfter(today) }
 
         val paces = summary.categories.map { c ->
             val mine = spending.filter { it.category.equals(c.name, true) }
