@@ -13,17 +13,17 @@ class MerchantNameTest {
         assertEquals("Shop Name", MerchantName.clean("Paymob*Shop Name"))
     }
 
-    @Test fun dropsShortAllCapsPrefixes() {
+    @Test fun dropsKnownProcessorPrefixesOnly() {
         assertEquals("Coffee Lab", MerchantName.clean("SQ *COFFEE LAB"))
-        assertEquals("Trip", MerchantName.clean("UBR*TRIP"))
-        assertEquals("Spotify", MerchantName.clean("ABCDEFGHIJ*SPOTIFY"))
     }
 
-    @Test fun keepsPrefixesThatAreNotProcessors() {
-        // longer than 10 characters, mixed case, or containing spaces
-        assertEquals("Abcdefghijk*Spotify", MerchantName.clean("ABCDEFGHIJK*SPOTIFY"))
-        assertEquals("Amazon*Prime", MerchantName.clean("Amazon*Prime"))
-        assertEquals("Deutsch Rest*Cairo", MerchantName.clean("DEUTSCH REST*CAIRO"))
+    @Test fun keepsMerchantPrefixesThatAreNotProcessors() {
+        // an unknown prefix is usually the merchant itself, so both halves stay and the '*' becomes a space
+        assertEquals("Uber Trip", MerchantName.clean("UBER*TRIP"))
+        assertEquals("Netflix Com", MerchantName.clean("NETFLIX*COM"))
+        assertEquals("Abcdefghijk Spotify", MerchantName.clean("ABCDEFGHIJK*SPOTIFY"))
+        assertEquals("Amazon Prime", MerchantName.clean("Amazon*Prime"))
+        assertEquals("Deutsch Rest Cairo", MerchantName.clean("DEUTSCH REST*CAIRO"))
     }
 
     @Test fun repeatedPrefixesAllGo() {

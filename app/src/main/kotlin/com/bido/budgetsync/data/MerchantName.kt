@@ -5,7 +5,7 @@ package com.bido.budgetsync.data
  * Display only: stored descriptions are never rewritten, so the training log and matching keep the original text.
  *
  * - A payment-processor prefix up to and including a '*' is dropped when it is a known processor (Geidea, Kashier,
- *   Paymob, Fawry, …) or a single ALL-CAPS token of at most 10 characters ("SQ *", "UBR*"). Repeated prefixes go too.
+ *   Paymob, Fawry, …). Repeated prefixes go too.
  *   If nothing would be left, the text is kept.
  * - Runs of whitespace become one space; stray '*' at either end are trimmed.
  * - Words written entirely in capitals are put in Title Case ("DEUTSCH" -> "Deutsch", "AL-AHLY" -> "Al-Ahly"),
@@ -24,7 +24,6 @@ object MerchantName {
     )
 
     private val WHITESPACE = Regex("[\\s\\u00A0]+")
-    private val CAPS_TOKEN =Regex("^[A-Z0-9]*[A-Z][A-Z0-9]*$")
 
     fun clean(raw: String): String {
         var text = raw.replace(WHITESPACE, " ").trim().trim('*').trim()
@@ -37,11 +36,16 @@ object MerchantName {
             text = rest
         }
         if (text.isEmpty()) return ""
+        // Any '*' left joins a merchant to its detail ("UBER*TRIP"): both halves are the name, so it becomes a space.
+        text = text.replace(Regex("\\s*\\*+\\s*"), " ").trim()
         return text.split(' ').joinToString(" ") { titleCaseIfShouting(it) }
     }
 
-    private fun isProcessor(prefix: String): Boolean =
-        prefix.uppercase() in PROCESSORS || (prefix.length <= 10 && CAPS_TOKEN.matches(prefix))
+    /**
+     * Only known payment processors are dropped. An unknown ALL-CAPS prefix is usually the merchant itself
+     * ("UBER*TRIP", "NETFLIX*COM"), so it is kept.
+     */
+    private fun isProcessor(prefix: String): Boolean = prefix.uppercase() in PROCESSORS
 
     private fun titleCaseIfShouting(word: String): String {
         val letters = word.filter { it.isLetter() }
