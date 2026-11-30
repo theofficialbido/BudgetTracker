@@ -34,9 +34,26 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import com.bido.budgetsync.data.SchemeColors
+import com.bido.budgetsync.data.ThemeChoice
+import com.bido.budgetsync.data.ThemeMode
+import com.bido.budgetsync.data.ThemeSpec
+import com.bido.budgetsync.data.Themes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,84 +77,72 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// "Refined emerald": the same emerald-into-petrol family as before (ToDo is indigo-into-teal, so the two never get
-// mixed up), a little deeper so white text on the banner stays above 4.5:1 everywhere, and calmer around it.
-internal val Emerald = Color(0xFF1B7F5C)
-private val Petrol = Color(0xFF0D4F6B)
-private val BannerStart = Color(0xFF166B4C)
-private val BannerEnd = Color(0xFF0C4760)
+// "Refined emerald" (1.17) is the default theme; since 1.18 the user can pick another one in Settings, Appearance.
+// The colours themselves live in data/Themes.kt (pure, unit tested); here they become Compose colours and reach every
+// screen through MaterialTheme.colorScheme and [LocalBrand].
 
-val HeaderGradient = Brush.linearGradient(listOf(BannerStart, BannerEnd))
+/**
+ * The theme's brand colours that are not Material roles: the banner gradient's two stops, and [accentOnWhite], the
+ * accent as text on a white chip on the banner (at least 4.5:1 on white). Read it with `LocalBrand.current`.
+ */
+@Immutable
+data class Brand(val bannerStart: Color, val bannerEnd: Color, val accentOnWhite: Color, val dark: Boolean) {
+    val gradient: Brush = Brush.linearGradient(listOf(bannerStart, bannerEnd))
+}
 
-/** Text on the banner: the main colour, and a muted one for secondary lines (still ≥ 4.5:1 on the gradient). */
-val OnBanner = Color.White
-val OnBannerMuted = Color.White.copy(alpha = 0.86f)
+private fun brandOf(spec: ThemeSpec, dark: Boolean) =
+    Brand(Color(spec.bannerStart), Color(spec.bannerEnd), Color(spec.light.primary), dark)
 
-/** The soft coral used for "over" and negative amounts (light / dark theme / on the banner). */
-private val CoralLight = Color(0xFFC2453A)
-private val CoralDark = Color(0xFFFF9E8F)
-private val CoralOnBanner = Color(0xFFFFBDB2)
+/** The current theme's brand colours; [BudgetTheme] provides them. Defaults to Emerald (e.g. in previews). */
+val LocalBrand = staticCompositionLocalOf { brandOf(Themes.EMERALD, dark = false) }
 
-private val LightColors = lightColorScheme(
-    primary = Emerald,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDEBDC),
-    onPrimaryContainer = Color(0xFF00382A),
-    secondary = Petrol,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD4ECE1),
-    onSecondaryContainer = Color(0xFF0B3A2B),
-    tertiary = Color(0xFFA35F00),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE7C2),
-    onTertiaryContainer = Color(0xFF3D2600),
-    error = CoralLight,
-    onError = Color.White,
-    background = Color(0xFFF4F7F5),
-    onBackground = Color(0xFF17201C),
-    surface = Color.White,
-    onSurface = Color(0xFF17201C),
-    surfaceVariant = Color(0xFFE2EEE7),
-    onSurfaceVariant = Color(0xFF56675F),
-    outline = Color(0xFF7D8E86),
-    outlineVariant = Color(0xFFDCE5E0),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF1F6F3),
-    surfaceContainer = Color(0xFFEBF2EE),
-    surfaceContainerHigh = Color(0xFFE5EDE9),
-    surfaceContainerHighest = Color(0xFFDFE8E3),
-)
+/** The banner gradient of the current theme. */
+val HeaderGradient: Brush
+    @Composable @ReadOnlyComposable get() = LocalBrand.current.gradient
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF6FD3A4),
-    onPrimary = Color(0xFF003825),
-    primaryContainer = Color(0xFF0F5A40),
-    onPrimaryContainer = Color(0xFFB6F0D2),
-    secondary = Color(0xFF7FC4E0),
-    onSecondary = Color(0xFF003548),
-    secondaryContainer = Color(0xFF2A4A3D),
-    onSecondaryContainer = Color(0xFFCDEBDC),
-    tertiary = Color(0xFFF5BF6B),
-    onTertiary = Color(0xFF422C00),
-    tertiaryContainer = Color(0xFF5C4100),
-    onTertiaryContainer = Color(0xFFFFDDB0),
-    error = CoralDark,
-    onError = Color(0xFF4A0F08),
-    background = Color(0xFF0E1412),
-    onBackground = Color(0xFFE3EBE7),
-    surface = Color(0xFF17201C),
-    onSurface = Color(0xFFE3EBE7),
-    surfaceVariant = Color(0xFF24302A),
-    onSurfaceVariant = Color(0xFFA2B4AB),
-    outline = Color(0xFF7A8C83),
-    outlineVariant = Color(0xFF26312C),
-    surfaceContainerLowest = Color(0xFF0A0F0D),
-    surfaceContainerLow = Color(0xFF151D19),
-    surfaceContainer = Color(0xFF19221E),
-    surfaceContainerHigh = Color(0xFF212B26),
-    surfaceContainerHighest = Color(0xFF2B3631),
-)
+/** Text on the banner: the main colour, and a muted one for secondary lines (still ≥ 4.5:1 on every theme's gradient). */
+val OnBanner = Color(Themes.ON_BANNER)
+val OnBannerMuted = Color.White.copy(alpha = Themes.ON_BANNER_MUTED_ALPHA)
 
+/** The soft coral used for "over" and negative amounts (light / dark theme / on the banner). The same in every theme. */
+private val CoralLight = Color(Themes.OVER.first)
+private val CoralDark = Color(Themes.OVER.second)
+private val CoralOnBanner = Color(Themes.CORAL_ON_BANNER)
+
+fun SchemeColors.toColorScheme(dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = Color(primary), onPrimary = Color(onPrimary),
+        primaryContainer = Color(primaryContainer), onPrimaryContainer = Color(onPrimaryContainer),
+        inversePrimary = Color(if (dark) primaryContainer else primary),
+        secondary = Color(secondary), onSecondary = Color(onSecondary),
+        secondaryContainer = Color(secondaryContainer), onSecondaryContainer = Color(onSecondaryContainer),
+        tertiary = Color(tertiary), onTertiary = Color(onTertiary),
+        tertiaryContainer = Color(tertiaryContainer), onTertiaryContainer = Color(onTertiaryContainer),
+        error = Color(error), onError = Color(onError),
+        background = Color(background), onBackground = Color(onBackground),
+        surface = Color(surface), onSurface = Color(onSurface),
+        surfaceVariant = Color(surfaceVariant), onSurfaceVariant = Color(onSurfaceVariant),
+        surfaceTint = Color(primary),
+        outline = Color(outline), outlineVariant = Color(outlineVariant),
+        surfaceBright = Color(if (dark) surfaceContainerHighest else surface),
+        surfaceDim = Color(if (dark) background else surfaceContainerHighest),
+        surfaceContainerLowest = Color(surfaceContainerLowest), surfaceContainerLow = Color(surfaceContainerLow),
+        surfaceContainer = Color(surfaceContainer), surfaceContainerHigh = Color(surfaceContainerHigh),
+        surfaceContainerHighest = Color(surfaceContainerHighest),
+    )
+}
+
+/** Whether [choice] draws dark right now. */
+@Composable
+fun isDarkFor(choice: ThemeChoice): Boolean = when (choice.mode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+/** Wallpaper colours can be used (Android 12 and later). */
+val dynamicColorAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 /**
  * The type scale. Use these roles everywhere instead of raw sizes:
  * display (the one hero number on a screen), title (screen titles, section headers, card titles),
@@ -189,14 +194,38 @@ val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * The app's theme: [choice] (mode, colour theme, custom colours, wallpaper colours) from Settings, Appearance.
+ * Light or Dark from the user also wins over the phone's setting for code that asks `isSystemInDarkTheme()` (status
+ * colours, account colours), because the configuration seen inside is switched to match.
+ */
 @Composable
-fun BudgetTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-        typography = AppTypography,
-        shapes = AppShapes,
-        content = content,
-    )
+fun BudgetTheme(choice: ThemeChoice = ThemeChoice(), content: @Composable () -> Unit) {
+    val dark = isDarkFor(choice)
+    val spec = remember(choice.preset, choice.accent, choice.bannerStart, choice.bannerEnd) { Themes.resolve(choice) }
+    val context = LocalContext.current
+    val useDynamic = choice.dynamicColor && dynamicColorAvailable
+    val scheme = when {
+        useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> spec.scheme(dark).toColorScheme(dark)
+    }
+    val brand = if (useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // the banner follows the wallpaper too: a gradient made from its main colour, darkened until white text reads
+        val wallpaperPrimary = dynamicLightColorScheme(context).primary.toArgb()
+        remember(wallpaperPrimary) { brandOf(Themes.derive("wallpaper", "Wallpaper", wallpaperPrimary), dark) }.copy(dark = dark)
+    } else brandOf(spec, dark)
+
+    val config = LocalConfiguration.current
+    val themedConfig = remember(config, dark) {
+        Configuration(config).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        }
+    }
+    CompositionLocalProvider(LocalConfiguration provides themedConfig, LocalBrand provides brand) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+    }
 }
 
 private val CategoryPalette = listOf(

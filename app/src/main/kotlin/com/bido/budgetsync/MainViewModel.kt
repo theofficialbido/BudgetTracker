@@ -33,6 +33,9 @@ import com.bido.budgetsync.data.UpdateCheck
 import com.bido.budgetsync.data.Updater
 import com.bido.budgetsync.data.TrainingExport
 import com.bido.budgetsync.data.TrainingLog
+import com.bido.budgetsync.data.ThemeChoice
+import com.bido.budgetsync.data.ThemeMode
+import com.bido.budgetsync.data.Themes
 import com.bido.budgetsync.notify.TeldaNotifications
 import com.bido.budgetsync.sms.SmsInboxScanner
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +58,31 @@ import java.time.ZoneId
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val prefs = Prefs(app)
+
+    // ---- appearance: mode and colour theme (Settings, Appearance) ----------------------------------------------
+
+    private val _theme = MutableStateFlow(prefs.themeChoice)
+    /** The chosen mode, colour theme and custom colours; MainActivity hands it to BudgetTheme, so changes show at once. */
+    val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
+
+    private fun saveTheme(t: ThemeChoice, redrawWidget: Boolean = false) {
+        _theme.value = t
+        prefs.themeChoice = t
+        if (redrawWidget) com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
+    }
+
+    fun setThemeMode(mode: ThemeMode) = saveTheme(_theme.value.copy(mode = mode))
+
+    /** Picks a preset (or "custom"); this also turns wallpaper colours off, since a picked theme is what you want to see. */
+    fun setThemePreset(id: String) = saveTheme(_theme.value.copy(preset = id, dynamicColor = false), redrawWidget = true)
+
+    /** The Custom theme's accent and banner stops (0 = from the accent). Selects Custom. */
+    fun setCustomTheme(accent: Int, bannerStart: Int, bannerEnd: Int) = saveTheme(
+        _theme.value.copy(preset = Themes.CUSTOM, accent = accent, bannerStart = bannerStart, bannerEnd = bannerEnd, dynamicColor = false),
+        redrawWidget = true,
+    )
+
+    fun setDynamicColor(on: Boolean) = saveTheme(_theme.value.copy(dynamicColor = on))
 
     val expenses: StateFlow<List<Expense>> = db.expenseDao().recent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The graphite theme's banner gradient (Themes.PRESETS in data/Themes.kt), for the widget. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="315" android:startColor="#3A4048" android:endColor="#1F2328" />
+    <corners android:radius="24dp" />
+</shape>

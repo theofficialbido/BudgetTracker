@@ -9,6 +9,46 @@ import android.content.Context
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
 
+    // ---- appearance (Settings, Appearance) ---------------------------------------------------------------------
+
+    /** "SYSTEM", "LIGHT" or "DARK". */
+    var themeMode: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(sp.getString("themeMode", null) ?: "") }.getOrDefault(ThemeMode.SYSTEM)
+        set(v) = sp.edit().putString("themeMode", v.name).apply()
+
+    /** A preset id from [Themes.PRESETS] ("emerald" unless changed) or "custom". */
+    var themePreset: String
+        get() = sp.getString("themePreset", Themes.DEFAULT) ?: Themes.DEFAULT
+        set(v) = sp.edit().putString("themePreset", v).apply()
+
+    /** The Custom theme's accent and banner stops as 0xAARRGGBB; a stop of 0 means "from the accent". */
+    var themeAccent: Int
+        get() = sp.getInt("themeAccent", Themes.DEFAULT_CUSTOM_ACCENT)
+        set(v) = sp.edit().putInt("themeAccent", v).apply()
+
+    var themeBannerStart: Int
+        get() = sp.getInt("themeBannerStart", 0)
+        set(v) = sp.edit().putInt("themeBannerStart", v).apply()
+
+    var themeBannerEnd: Int
+        get() = sp.getInt("themeBannerEnd", 0)
+        set(v) = sp.edit().putInt("themeBannerEnd", v).apply()
+
+    /** Take the colours from the wallpaper (Android 12 and later). */
+    var dynamicColor: Boolean
+        get() = sp.getBoolean("dynamicColor", false)
+        set(v) = sp.edit().putBoolean("dynamicColor", v).apply()
+
+    var themeChoice: ThemeChoice
+        get() = ThemeChoice(themeMode, themePreset, themeAccent, themeBannerStart, themeBannerEnd, dynamicColor)
+        set(v) {
+            sp.edit()
+                .putString("themeMode", v.mode.name).putString("themePreset", v.preset)
+                .putInt("themeAccent", v.accent).putInt("themeBannerStart", v.bannerStart).putInt("themeBannerEnd", v.bannerEnd)
+                .putBoolean("dynamicColor", v.dynamicColor)
+                .apply()
+        }
+
     var host: String
         get() = sp.getString("host", DEFAULT_HOST) ?: DEFAULT_HOST
         set(v) = sp.edit().putString("host", v.trim()).apply()

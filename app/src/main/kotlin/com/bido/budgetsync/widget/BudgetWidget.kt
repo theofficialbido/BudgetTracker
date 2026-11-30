@@ -12,6 +12,7 @@ import com.bido.budgetsync.R
 import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.Prefs
+import com.bido.budgetsync.data.Themes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,7 +74,25 @@ class BudgetWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_root, open(context, null, 10))
                 setOnClickPendingIntent(R.id.widget_add_expense, open(context, "expense", 11))
                 setOnClickPendingIntent(R.id.widget_add_income, open(context, "income", 12))
+                // The chosen colour theme: its prebuilt banner gradient, and its first banner colour as the text on the white buttons (at least 4.5:1 on white). A Custom
+                // theme uses the preset nearest its accent (RemoteViews can only show prebuilt gradients); wallpaper
+                // colours are not followed here.
+                val theme = Themes.resolve(prefs.themeChoice).let { if (it.id == Themes.CUSTOM) Themes.nearestPreset(it.accent) else it }
+                setInt(R.id.widget_root, "setBackgroundResource", background(theme.id))
+                setTextColor(R.id.widget_add_expense, theme.bannerStart)
+                setTextColor(R.id.widget_add_income, theme.bannerStart)
             }
+        }
+
+        private fun background(themeId: String): Int = when (themeId) {
+            "ocean" -> R.drawable.widget_bg_ocean
+            "plum" -> R.drawable.widget_bg_plum
+            "sunset" -> R.drawable.widget_bg_sunset
+            "graphite" -> R.drawable.widget_bg_graphite
+            "forest" -> R.drawable.widget_bg_forest
+            "rose" -> R.drawable.widget_bg_rose
+            "midnight" -> R.drawable.widget_bg_midnight
+            else -> R.drawable.widget_bg
         }
     }
 }
