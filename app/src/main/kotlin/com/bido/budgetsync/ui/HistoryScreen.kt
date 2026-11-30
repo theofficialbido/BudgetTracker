@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,17 +21,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,19 +40,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.Calc
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
+private val Side = Modifier.padding(horizontal = Spacing.screen)
+
+private fun shortMonth(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH))
+private fun fullMonth(m: YearMonth) = m.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+
 /** Past months at a glance: a bar for each month's spending, and the selected month compared with the one before. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onBack: () -> Unit) {
     val entries by vm.entries.collectAsState()
@@ -71,30 +76,42 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val previous = remember(entries, custom, selected, plans, closings, bounds) { Calc.summarize(entries, custom, selected.minusMonths(1), plans, closings, bounds) }
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }
+    val prevName = shortMonth(selected.minusMonths(1))
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = Spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             item(key = "summary") {
                 GradientHeader(title = "History and trends", subtitle = monthLabel(selected), onBack = onBack) {
-                    HeaderTiles(
-                        Triple("Spent", money(current.total.actual), Color.White),
-                        Triple("Received", money(current.incomeReceived), Color.White),
-                        Triple("Left to spend", money(current.left), if (current.left < 0) onBannerStatus("OVER") else Color.White),
+                    Text(
+                        "Spent in ${fullMonth(selected)}", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = Spacing.sm),
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        FitText(
+                            money(current.total.actual), style = MaterialTheme.typography.displaySmall, color = OnBanner,
+                            minFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                        )
+                        Text(" EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
+                    }
+                    StatLine(
+                        listOf("${money(current.incomeReceived)} in", "${money(current.total.actual)} out", "${money(current.left)} left"),
+                        color = OnBannerMuted, modifier = Modifier.padding(top = Spacing.sm),
                     )
                     val diff = current.total.actual - previous.total.actual
                     if (previous.total.actual > 0 || current.total.actual > 0) {
                         Text(
                             when {
-                                previous.total.actual <= 0 -> "Nothing recorded in ${shortMonth(selected.minusMonths(1))} to compare with."
-                                diff > 0 -> "${money(diff)} EGP more than ${shortMonth(selected.minusMonths(1))}."
-                                diff < 0 -> "${money(-diff)} EGP less than ${shortMonth(selected.minusMonths(1))}."
-                                else -> "The same as ${shortMonth(selected.minusMonths(1))}."
+                                previous.total.actual <= 0 -> "Nothing recorded in $prevName to compare with."
+                                diff > 0.5 -> "${money(diff)} EGP more than $prevName."
+                                diff < -0.5 -> "${money(-diff)} EGP less than $prevName."
+                                else -> "About the same as $prevName."
                             },
-                            color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp),
+                            color = OnBanner, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Spacing.sm),
                         )
                     }
                 }
@@ -102,50 +119,68 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
 
             item(key = "chart") {
                 AppCard(Side) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Spending by month", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.padding(Spacing.lg)) {
+                        Text("Spending by month", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Bars are what you spent; the green mark is what you received. Tap a month.",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 12.dp),
+                            "Tap a month to look at it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = Spacing.md),
                         )
                         MonthBars(points, selected) { selectedText = it.toString() }
+                        ChartLegend(Modifier.padding(top = Spacing.md))
                     }
                 }
             }
 
             if (rows.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(Icons.Default.BarChart, "Nothing here", "Nothing recorded in ${monthLabel(selected)}.")
+                    EmptyState(
+                        Icons.Rounded.BarChart, "Nothing to compare yet",
+                        "Nothing recorded in ${monthLabel(selected)}. Pick another month above, or add an expense.",
+                    )
                 }
             } else {
-                item(key = "cat-title") { SectionTitle("Where it went", Side) }
-                val biggest = rows.maxOf { it.actual }.coerceAtLeast(1.0)
+                item(key = "cat-title") { SectionHeader("Where it went", Side) }
+                val total = current.total.actual.coerceAtLeast(1.0)
                 items(rows, key = { "c-${it.name}" }) { c ->
                     val before = previous.categories.firstOrNull { it.name == c.name }?.actual ?: 0.0
                     val change = c.actual - before
-                    val anim by animateFloatAsState((c.actual / biggest).toFloat(), tween(600), label = "bar")
-                    AppCard(Side.clickable { onCategory(c.name, selected.toString()) }) {
-                        Column(Modifier.padding(14.dp)) {
+                    val share = (c.actual / total).toFloat().coerceIn(0f, 1f)
+                    val anim by animateFloatAsState(share, tween(600), label = "bar")
+                    val (icon, changeText) = when {
+                        before <= 0 && c.actual > 0 -> Icons.Rounded.AutoAwesome to "New this month"
+                        change > 0.5 -> Icons.Rounded.ArrowUpward to "${money(change)} more than $prevName"
+                        change < -0.5 -> Icons.Rounded.ArrowDownward to "${money(-change)} less than $prevName"
+                        else -> Icons.Rounded.Remove to "Same as $prevName"
+                    }
+                    AppCard(Side, onClick = { onCategory(c.name, selected.toString()) }) {
+                        Column(Modifier.padding(Spacing.md)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconBadge(c.name)
-                                Spacer(Modifier.size(12.dp))
+                                Spacer(Modifier.width(Spacing.md))
                                 Column(Modifier.weight(1f)) {
-                                    Text(c.name, fontWeight = FontWeight.Medium)
+                                    Text(c.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            icon, contentDescription = null, modifier = Modifier.size(14.dp),
+                                            tint = if (change > 0.5) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.width(Spacing.xs))
+                                        Text(
+                                            changeText, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                        )
+                                    }
+                                }
+                                Column(Modifier.padding(start = Spacing.sm), horizontalAlignment = Alignment.End) {
+                                    Text(money(c.actual), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                     Text(
-                                        when {
-                                            before <= 0 && c.actual > 0 -> "new this month"
-                                            change > 0 -> "▲ ${money(change)} vs ${shortMonth(selected.minusMonths(1))}"
-                                            change < 0 -> "▼ ${money(-change)} vs ${shortMonth(selected.minusMonths(1))}"
-                                            else -> "same as ${shortMonth(selected.minusMonths(1))}"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (change > 0) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        "${(share * 100).toInt()}%", style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                                     )
                                 }
-                                Text(money(c.actual), fontWeight = FontWeight.SemiBold)
                             }
-                            CardProgress(anim, accentFor(c.name), Modifier.padding(top = 12.dp))
+                            CardProgress(anim, accentFor(c.name), Modifier.padding(top = Spacing.md))
                         }
                     }
                 }
@@ -154,11 +189,24 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     }
 }
 
-private val Side = Modifier.padding(horizontal = 16.dp)
+/** What the bars and the green tick mean, in words as well as shape. */
+@Composable
+private fun ChartLegend(modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 10.dp, height = 14.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(4.dp)))
+            Spacer(Modifier.width(Spacing.xs))
+            Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 14.dp, height = 3.dp).background(incomeColor(), RoundedCornerShape(2.dp)))
+            Spacer(Modifier.width(Spacing.xs))
+            Text("Received", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
-private fun shortMonth(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH))
-
-/** A bar for each month's spending, a green tick for income, the chosen month highlighted. */
+/** A rounded bar for each month's spending, a green tick for income. The chosen month is wider, bolder and in the banner gradient. */
 @Composable
 private fun MonthBars(points: List<Calc.MonthPoint>, selected: YearMonth, onSelect: (YearMonth) -> Unit) {
     val top = points.maxOf { maxOf(it.spent, it.income) }.coerceAtLeast(1.0)
@@ -168,30 +216,41 @@ private fun MonthBars(points: List<Calc.MonthPoint>, selected: YearMonth, onSele
             val isSelected = p.month == selected
             val bar by animateFloatAsState((p.spent / top).toFloat(), tween(600), label = "m-bar")
             val tick = (p.income / top).toFloat().coerceIn(0f, 1f)
+            val description = "${fullMonth(p.month)}, spent ${money(p.spent)} EGP" +
+                (if (p.income > 0) ", received ${money(p.income)} EGP" else "") + if (isSelected) ", selected" else ""
             Column(
-                Modifier.weight(1f).clickable { onSelect(p.month) },
+                Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(Corners.chip))
+                    .clickable(onClickLabel = "Show ${fullMonth(p.month)}") { onSelect(p.month) }
+                    .semantics(mergeDescendants = true) { contentDescription = description; this.selected = isSelected },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(money(p.spent), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                FitText(
+                    moneyShort(p.spent), style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    minFontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
+                )
+                Spacer(Modifier.height(Spacing.xs))
                 Box(Modifier.fillMaxWidth().height(chartHeight), contentAlignment = Alignment.BottomCenter) {
                     Box(
-                        Modifier.width(26.dp).fillMaxHeight(bar.coerceIn(0.02f, 1f)).clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        Modifier.width(if (isSelected) 32.dp else 22.dp).fillMaxHeight(bar.coerceIn(0.02f, 1f))
+                            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                             .then(
                                 if (isSelected) Modifier.background(HeaderGradient)
                                 else Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                             ),
                     )
                     if (p.income > 0) {
-                        Box(
-                            Modifier.fillMaxHeight(tick).fillMaxWidth(),
-                            contentAlignment = Alignment.TopCenter,
-                        ) { Box(Modifier.width(38.dp).height(3.dp).background(incomeColor())) }
+                        Box(Modifier.fillMaxHeight(tick).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.width(36.dp).height(3.dp).background(incomeColor(), RoundedCornerShape(2.dp)))
+                        }
                     }
                 }
                 Text(
                     shortMonth(p.month), style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 4.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = Spacing.xs),
                 )
             }
         }
