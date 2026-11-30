@@ -1,39 +1,41 @@
 package com.bido.budgetsync.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,14 +52,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Amounts
+import com.bido.budgetsync.data.Entry
+import com.bido.budgetsync.data.MerchantName
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -67,7 +75,6 @@ import java.util.Locale
 /** What the Add screen saves. */
 enum class AddKind { EXPENSE, INCOME, TRANSFER }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddExpenseScreen(
     vm: MainViewModel,
@@ -79,8 +86,11 @@ fun AddExpenseScreen(
     var kind by remember { mutableStateOf(if (startAsIncome) AddKind.INCOME else AddKind.EXPENSE) }
     val income = kind == AddKind.INCOME
     val transfer = kind == AddKind.TRANSFER
+    val allEntries by vm.entries.collectAsState()
+    // most recently used categories first; ones never used keep their own order after them
+    val ordered = remember(categories, allEntries) { categoriesByRecentUse(categories, allEntries) }
     var amount by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(categories.firstOrNull() ?: "Other") }
+    var category by remember { mutableStateOf(ordered.firstOrNull() ?: "Other") }
     var description by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var picking by remember { mutableStateOf(false) }
@@ -96,74 +106,39 @@ fun AddExpenseScreen(
         AddKind.TRANSFER -> MainViewModel.TRANSFER
         AddKind.EXPENSE -> category
     }
-    val accent = accentFor(effectiveCategory)
     val suggestions = vm.suggestions(effectiveCategory).filter { !it.equals(description.trim(), ignoreCase = true) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val canSave = value != null && value > 0 && (!transfer || fromAccount != toAccount)
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
-        ) {
+        // The header and the Save bar stay put; only the fields in between scroll, and everything rides above the keyboard.
+        Column(Modifier.fillMaxSize().imePadding()) {
             GradientHeader(
                 title = when (kind) {
                     AddKind.INCOME -> "Add income"
                     AddKind.TRANSFER -> "Add transfer"
                     AddKind.EXPENSE -> "Add expense"
                 },
-                subtitle = when (kind) {
-                    AddKind.INCOME -> "Money coming in"
-                    AddKind.TRANSFER -> "Money moving between your accounts"
-                    AddKind.EXPENSE -> "Money going out"
-                },
                 onBack = onBack,
             ) {
-                // A live preview of what is about to be saved.
-                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        (if (income) "+" else "") + (value?.let { moneyPrecise(it) } ?: "0"),
-                        color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold,
-                    )
-                    Text(" EGP", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                Text(
-                    listOf(
-                        when (kind) {
-                            AddKind.TRANSFER -> transferLabel(fromAccount, toAccount)
-                            AddKind.INCOME -> "$effectiveCategory · $incomeAccount"
-                            AddKind.EXPENSE -> "$effectiveCategory · $expenseAccount"
-                        },
-                        dayLabel(date),
-                    ).joinToString("  ·  "),
-                    color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                KindSwitch(kind, { kind = it }, Modifier.padding(top = Spacing.xs))
+                AmountInput(
+                    value = amount, onChange = { amount = Amounts.clean(it) },
+                    color = OnBanner, mutedColor = OnBannerMuted,
+                    modifier = Modifier.padding(top = Spacing.md), focus = focus,
                 )
             }
 
             Column(
-                Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.screen, vertical = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(AddKind.EXPENSE to "Expense", AddKind.INCOME to "Income", AddKind.TRANSFER to "Transfer")
-                        .forEachIndexed { i, (k, label) ->
-                            SegmentedButton(
-                                selected = kind == k,
-                                onClick = { kind = k },
-                                shape = SegmentedButtonDefaults.itemShape(i, 3),
-                            ) { Text(label) }
-                        }
-                }
-
                 if (!transfer) {
                     val templates by (if (income) vm.incomeTemplates else vm.expenseTemplates).collectAsState()
                     if (templates.isNotEmpty()) {
-                        Text("Your usual ones", style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldLabel("Your usual ones")
+                        ChipScroller {
                             templates.forEach { t ->
                                 AssistChip(
                                     onClick = {
@@ -172,114 +147,60 @@ fun AddExpenseScreen(
                                         if (!income) category = t.category
                                         t.account?.let { if (income) incomeAccount = it else expenseAccount = it }
                                     },
-                                    label = { Text(t.displayLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                                    label = { Text(t.displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     leadingIcon = { CategoryGlyph(t.category) },
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(Corners.chip),
                                 )
                             }
                         }
                     }
                 }
-
-                OutlinedTextField(
-                    value = amount, onValueChange = { amount = Amounts.clean(it) },
-                    label = { Text("Amount") }, prefix = { Text("EGP ") },
-                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, color = accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                )
 
                 when (kind) {
-                    AddKind.TRANSFER -> {
-                        Text("From", style = MaterialTheme.typography.titleSmall)
-                        AccountChips(fromAccount, { fromAccount = it; if (toAccount == it) toAccount = Accounts.ALL.first { a -> a != it } })
-                        Text("To", style = MaterialTheme.typography.titleSmall)
-                        AccountChips(toAccount, { toAccount = it }, disabled = fromAccount)
-                    }
-                    AddKind.INCOME -> {
-                        Text("Received in", style = MaterialTheme.typography.titleSmall)
-                        AccountChips(incomeAccount, { incomeAccount = it })
-                    }
                     AddKind.EXPENSE -> {
-                        Text("Paid from", style = MaterialTheme.typography.titleSmall)
+                        FieldLabel("Category")
+                        CategoryChips(ordered, category, { category = it }, onNew = { addingCategory = true })
+                        FieldLabel("Paid from")
                         AccountChips(expenseAccount, { expenseAccount = it })
                     }
-                }
-
-                AnimatedVisibility(kind == AddKind.EXPENSE) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Category", style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            categories.forEach { c ->
-                                FilterChip(
-                                    selected = c == category, onClick = { category = c }, label = { Text(c) },
-                                    leadingIcon = { CategoryGlyph(c) },
-                                )
-                            }
-                            AssistChip(
-                                onClick = { addingCategory = true },
-                                label = { Text("New category") },
-                                leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) },
-                            )
-                        }
+                    AddKind.INCOME -> {
+                        FieldLabel("Received in")
+                        AccountChips(incomeAccount, { incomeAccount = it })
+                    }
+                    AddKind.TRANSFER -> {
+                        FieldLabel("From")
+                        AccountChips(fromAccount, { fromAccount = it; if (toAccount == it) toAccount = Accounts.ALL.first { a -> a != it } })
+                        FieldLabel("To")
+                        AccountChips(toAccount, { toAccount = it }, disabled = fromAccount)
                     }
                 }
 
-                OutlinedTextField(
-                    value = description, onValueChange = { description = it },
-                    label = {
-                        Text(
-                            when (kind) {
-                                AddKind.INCOME -> "Source (e.g. salary, freelance)"
-                                AddKind.TRANSFER -> "Description (optional)"
-                                AddKind.EXPENSE -> "Description"
-                            }
-                        )
+                DescriptionField(
+                    value = description, onChange = { description = it },
+                    label = when (kind) {
+                        AddKind.INCOME -> "Source (e.g. salary, freelance)"
+                        AddKind.TRANSFER -> "Note (optional)"
+                        AddKind.EXPENSE -> "Description"
                     },
-                    singleLine = true, shape = RoundedCornerShape(14.dp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
+                    suggestions = suggestions,
                 )
-                if (suggestions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        suggestions.forEach { s -> AssistChip(onClick = { description = s }, label = { Text(s) }, shape = CircleShape) }
-                    }
-                }
 
-                Text("Date", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val today = LocalDate.now()
-                    FilterChip(selected = date == today, onClick = { date = today }, label = { Text("Today") })
-                    FilterChip(selected = date == today.minusDays(1), onClick = { date = today.minusDays(1) }, label = { Text("Yesterday") })
-                    val custom = date != today && date != today.minusDays(1)
-                    FilterChip(
-                        selected = custom,
-                        onClick = { picking = true },
-                        leadingIcon = { Icon(Icons.Default.CalendarMonth, null, Modifier.size(18.dp)) },
-                        label = { Text(if (custom) date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)) else "Pick date") },
-                    )
-                }
+                FieldLabel("Date")
+                DateChips(date, onDate = { date = it }, onPickOther = { picking = true })
+            }
 
-                Button(
-                    onClick = {
-                        when (kind) {
-                            AddKind.TRANSFER -> onSave(value!!, effectiveCategory, description.trim(), date, fromAccount, toAccount)
-                            AddKind.INCOME -> onSave(value!!, effectiveCategory, description.trim(), date, incomeAccount, null)
-                            AddKind.EXPENSE -> onSave(value!!, effectiveCategory, description.trim(), date, expenseAccount, null)
-                        }
-                    },
-                    enabled = canSave,
-                    colors = if (income) ButtonDefaults.buttonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.surface) else ButtonDefaults.buttonColors(),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp).height(52.dp),
-                ) {
-                    Text(
-                        when (kind) {
-                            AddKind.INCOME -> "Save income"
-                            AddKind.TRANSFER -> "Save transfer"
-                            AddKind.EXPENSE -> "Save expense"
-                        }
-                    )
+            SaveBar(
+                label = when (kind) {
+                    AddKind.INCOME -> "Save income"
+                    AddKind.TRANSFER -> "Save transfer"
+                    AddKind.EXPENSE -> "Save expense"
+                },
+                enabled = canSave,
+            ) {
+                when (kind) {
+                    AddKind.TRANSFER -> onSave(value!!, effectiveCategory, description.trim(), date, fromAccount, toAccount)
+                    AddKind.INCOME -> onSave(value!!, effectiveCategory, description.trim(), date, incomeAccount, null)
+                    AddKind.EXPENSE -> onSave(value!!, effectiveCategory, description.trim(), date, expenseAccount, null)
                 }
             }
         }
@@ -292,19 +213,192 @@ fun AddExpenseScreen(
         )
     }
 
-    if (picking) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                    picking = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-        ) { DatePicker(state = pickerState) }
+    if (picking) DatePickerHost(date, onDate = { date = it }, onDismiss = { picking = false })
+}
+
+// ---- pieces shared with the entry editor -----------------------------------------------------------------------
+
+/** Categories ordered by when each was last used for spending; the ones never used keep their given order after them. */
+internal fun categoriesByRecentUse(categories: List<String>, entries: List<Entry>): List<String> {
+    val last = HashMap<String, Long>()
+    entries.forEach { e ->
+        if (!e.isIncome && !e.isTransfer) last.merge(e.category.lowercase(), e.createdAt, ::maxOf)
+    }
+    return categories.sortedByDescending { last[it.lowercase()] ?: Long.MIN_VALUE }
+}
+
+/** A small caption above a group of chips or a field. */
+@Composable
+internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+}
+
+/** A row of chips that scrolls sideways instead of taking several lines above the keyboard. */
+@Composable
+internal fun ChipScroller(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** Category chips (with an optional "New category" chip at the end), scrolling sideways. */
+@Composable
+internal fun CategoryChips(categories: List<String>, selected: String, onSelect: (String) -> Unit, onNew: (() -> Unit)? = null) {
+    ChipScroller {
+        categories.forEach { c ->
+            FilterChip(
+                selected = c.equals(selected, ignoreCase = true), onClick = { onSelect(c) },
+                label = { Text(c, maxLines = 1) }, leadingIcon = { CategoryGlyph(c) },
+                shape = RoundedCornerShape(Corners.chip),
+            )
+        }
+        if (onNew != null) {
+            AssistChip(
+                onClick = onNew, label = { Text("New category", maxLines = 1) },
+                leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(Corners.chip),
+            )
+        }
     }
 }
 
-private fun dayLabel(d: LocalDate): String = dateLabel(d.toString())
+/** The description / source / note field with one-tap suggestions underneath. */
+@Composable
+internal fun DescriptionField(value: String, onChange: (String) -> Unit, label: String, suggestions: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        OutlinedTextField(
+            value = value, onValueChange = onChange, label = { Text(label) },
+            singleLine = true, shape = RoundedCornerShape(Corners.tile),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (suggestions.isNotEmpty()) {
+            ChipScroller {
+                suggestions.forEach { s ->
+                    AssistChip(
+                        onClick = { onChange(s) },
+                        label = { Text(MerchantName.clean(s).ifBlank { s }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = RoundedCornerShape(Corners.chip),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Today, Yesterday, or a picked date. [onPickOther] opens the date picker. */
+@Composable
+internal fun DateChips(date: LocalDate, onDate: (LocalDate) -> Unit, onPickOther: () -> Unit) {
+    val today = LocalDate.now()
+    val custom = date != today && date != today.minusDays(1)
+    ChipScroller {
+        FilterChip(selected = date == today, onClick = { onDate(today) }, label = { Text("Today") }, shape = RoundedCornerShape(Corners.chip))
+        FilterChip(selected = date == today.minusDays(1), onClick = { onDate(today.minusDays(1)) }, label = { Text("Yesterday") }, shape = RoundedCornerShape(Corners.chip))
+        FilterChip(
+            selected = custom, onClick = onPickOther, shape = RoundedCornerShape(Corners.chip),
+            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp)) },
+            label = { Text(if (custom) date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)) else "Pick date", maxLines = 1) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DatePickerHost(date: LocalDate, onDate: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                pickerState.selectedDateMillis?.let { onDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { DatePicker(state = pickerState) }
+}
+
+/**
+ * The hero amount: a big number with "EGP" after it. [color] and [mutedColor] let it sit on the banner (white) or on a
+ * plain sheet. The figure steps down a size as it grows so it never runs off a narrow screen.
+ */
+@Composable
+internal fun AmountInput(
+    value: String, onChange: (String) -> Unit, color: Color, mutedColor: Color,
+    modifier: Modifier = Modifier, focus: FocusRequester? = null, cursor: Color = color,
+) {
+    val typography = MaterialTheme.typography
+    val style = when {
+        value.length <= 7 -> typography.displaySmall
+        value.length <= 10 -> typography.headlineSmall
+        else -> typography.titleLarge
+    }
+    val interaction = remember { MutableInteractionSource() }
+    BasicTextField(
+        value = value, onValueChange = onChange, singleLine = true,
+        textStyle = style.copy(color = color), cursorBrush = SolidColor(cursor),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .semantics { contentDescription = "Amount in Egyptian pounds" },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().clickable(interaction, indication = null) { focus?.let { runCatching { it.requestFocus() } } },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Box(Modifier.weight(1f, fill = false)) {
+                    if (value.isEmpty()) Text("0", style = style, color = mutedColor.copy(alpha = 0.6f), maxLines = 1)
+                    inner()
+                }
+                Text(
+                    "EGP", style = typography.titleMedium, color = mutedColor, maxLines = 1, softWrap = false,
+                    modifier = Modifier.padding(start = Spacing.sm, bottom = Spacing.sm),
+                )
+            }
+        },
+    )
+}
+
+/** Expense / Income / Transfer as three compact pills that sit on the banner. */
+@Composable
+private fun KindSwitch(kind: AddKind, onKind: (AddKind) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().selectableGroup().background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(Corners.tile)).padding(Spacing.xxs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        listOf(AddKind.EXPENSE to "Expense", AddKind.INCOME to "Income", AddKind.TRANSFER to "Transfer").forEach { (k, label) ->
+            val selected = kind == k
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .background(if (selected) Color.White else Color.Transparent, RoundedCornerShape(Corners.chip))
+                    .selectable(selected = selected, role = Role.RadioButton) { onKind(k) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                    color = if (selected) MaterialTheme.colorScheme.secondary else OnBanner,
+                    fontWeight = if (selected) FontWeight.Bold else null,
+                )
+            }
+        }
+    }
+}
+
+/** The Save button, pinned under the fields so it stays above the keyboard. */
+@Composable
+internal fun SaveBar(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Button(
+            onClick = onClick, enabled = enabled, shape = RoundedCornerShape(Corners.tile),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.md).heightIn(min = 52.dp),
+        ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+    }
+}

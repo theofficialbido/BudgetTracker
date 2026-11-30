@@ -326,19 +326,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val transfer = category == TRANSFER
         if (!transfer && account != null) rememberAccount(category == INCOME, account)
         viewModelScope.launch {
-            db.expenseDao().insert(
-                Expense(
-                    date = date.toString(), category = category, description = description, amount = amount,
-                    account = account, toAccount = if (transfer) toAccount else null,
-                )
+            val e = Expense(
+                date = date.toString(), category = category, description = description, amount = amount,
+                account = account, toAccount = if (transfer) toAccount else null,
             )
-            say(
-                when {
-                    transfer -> "Transfer saved"
-                    category == INCOME -> "Income saved"
-                    else -> "Expense saved"
+            db.expenseDao().insert(e)
+            // "Saved 120 EGP · Breakfast", with Undo
+            val figure = if (amount % 1.0 == 0.0) amount.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amount)
+            val what = if (transfer) "${account ?: "?"} → ${toAccount ?: "?"}"
+            else com.bido.budgetsync.data.MerchantName.clean(description).ifBlank { category }
+            say("Saved $figure EGP · $what") {
+                viewModelScope.launch {
+                    db.expenseDao().delete(e.id)
+                    say("Removed")
+                    refreshWidget()
                 }
-            )
+            }
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
         }
