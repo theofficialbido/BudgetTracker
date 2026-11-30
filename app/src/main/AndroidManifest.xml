@@ -18,6 +18,14 @@
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- Lets the account look picker list launchable apps (Android 11+ package visibility) without QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

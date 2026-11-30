@@ -526,7 +526,7 @@ private fun AccountBadge(text: String, account: String?) {
         Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (account != null) Icon(accountIcon(account), null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (account != null) AccountGlyph(account, 12.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }

@@ -122,6 +122,9 @@ object Calc {
         return names
     }
 
+    /** [names] in the user's saved [order]; see [CategoryOrder.ordered]. */
+    fun ordered(names: List<String>, order: List<String>): List<String> = CategoryOrder.ordered(names, order)
+
     /** Each chosen emoji by lower-case category name, since entries match their category whatever the case. */
     fun emojiMap(custom: List<CustomCategory>): Map<String, String> =
         custom.filter { it.emoji.isNotEmpty() }.associate { it.name.lowercase() to it.emoji }

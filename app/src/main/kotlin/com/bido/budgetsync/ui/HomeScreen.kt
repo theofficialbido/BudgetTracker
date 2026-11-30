@@ -24,7 +24,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import com.bido.budgetsync.data.CategoryOrder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -117,6 +140,16 @@ fun HomeScreen(
     var fabOpen by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var addingCategory by remember { mutableStateOf(false) }
+    // Category cards: the order shown follows the saved one; a drag reorders it live and saves on drop.
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val drag = remember { CategoryDrag(listState, scope, haptics) { vm.setCategoryOrder(it) } }
+    val categoryNames = summary.categories.map { it.name }
+    LaunchedEffect(categoryNames) { if (drag.dragging == null) drag.names = categoryNames }
+    if (drag.names.isEmpty() && categoryNames.isNotEmpty() && drag.dragging == null) drag.names = categoryNames
+    val linesByName = summary.categories.associateBy { it.name }
+    var reorderMode by rememberSaveable { mutableStateOf(false) }
+
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.messages.collect { m ->
@@ -166,6 +199,7 @@ fun HomeScreen(
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             LazyColumn(
+                state = listState,
                 // Room under the last item for the floating button, so it never covers a button or an amount.
                 contentPadding = PaddingValues(bottom = Spacing.fabClearance),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -227,14 +261,37 @@ fun HomeScreen(
                 }
 
                 item(key = "cat-title") { SectionHeader("Categories", Side, action = "History", onAction = onHistory) }
-                items(summary.categories, key = { "cat-${it.name}" }) { t ->
-                    CategoryCard(t, Side) { onCategory(t.name) }
+                items(drag.names, key = { "cat-$it" }) { name ->
+                    val t = linesByName[name] ?: return@items
+                    val index = drag.names.indexOf(name)
+                    val isDragged = drag.dragging == name
+                    val reorder = CardReorder(
+                        dragging = isDragged, showArrows = reorderMode,
+                        canUp = index > 0, canDown = index < drag.names.lastIndex,
+                        onUp = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.moveCategory(name, -1) },
+                        onDown = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.moveCategory(name, 1) },
+                        onStart = { drag.start(name) }, onDrag = { drag.drag(it) }, onEnd = { drag.end() },
+                    )
+                    val m = if (isDragged) {
+                        Side.zIndex(1f).graphicsLayer { translationY = drag.delta; scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 16f }
+                    } else {
+                        Side.animateItem()
+                    }
+                    CategoryCard(t, m, reorder) { if (!reorderMode && !drag.justDropped()) onCategory(t.name) }
                 }
                 item(key = "cat-add") {
-                    TextButton(onClick = { addingCategory = true }, modifier = Side) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("Add category")
+                    Row(Side.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { addingCategory = true }) {
+                            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text("Add category")
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { reorderMode = !reorderMode }) {
+                            Icon(if (reorderMode) Icons.Rounded.Check else Icons.Rounded.SwapVert, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text(if (reorderMode) "Done" else "Reorder")
+                        }
                     }
                 }
 
@@ -434,13 +491,98 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
     }
 }
 
+
+/**
+ * Drag-to-reorder state for the category cards in Home's LazyColumn. [names] is the order shown (updated live while a
+ * card is dragged); [onDrop] gets the final order. The dragged card follows the finger through [delta], a pixel
+ * offset from where its slot is; every swap shifts [delta] by the distance the slot moved so the card stays under it.
+ */
+private class CategoryDrag(
+    private val list: LazyListState,
+    private val scope: CoroutineScope,
+    private val haptics: HapticFeedback,
+    private val onDrop: (List<String>) -> Unit,
+) {
+    var names by mutableStateOf<List<String>>(emptyList())
+    var dragging by mutableStateOf<String?>(null)
+    var delta by mutableFloatStateOf(0f)
+    private var before: List<String> = emptyList()
+    private var lastEndMs = 0L
+
+    /** True just after a drop, so the lift of the finger is not also taken as a tap on the card. */
+    fun justDropped() = System.currentTimeMillis() - lastEndMs < 500
+
+    fun start(name: String) {
+        before = names; dragging = name; delta = 0f
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    fun drag(dy: Float) {
+        val name = dragging ?: return
+        delta += dy
+        val keys = names.map { "cat-$it" }.toSet()
+        val info = list.layoutInfo
+        val me = info.visibleItemsInfo.firstOrNull { it.key == "cat-$name" } ?: return
+        val center = me.offset + me.size / 2f + delta
+        val target = info.visibleItemsInfo.firstOrNull {
+            it.key != me.key && it.key in keys && center >= it.offset && center <= it.offset + it.size
+        }
+        if (target != null) {
+            val to = names.indexOf((target.key as String).removePrefix("cat-"))
+            val from = names.indexOf(name)
+            if (to >= 0 && from >= 0 && to != from) {
+                names = CategoryOrder.move(names, from, to)
+                delta -= if (to > from) (target.offset + target.size - (me.offset + me.size)).toFloat() else (target.offset - me.offset).toFloat()
+            }
+        }
+        val edge = 96f
+        val step = when {
+            center < info.viewportStartOffset + edge -> -28f
+            center > info.viewportEndOffset - edge -> 28f
+            else -> 0f
+        }
+        if (step != 0f) scope.launch { delta += list.scrollBy(step) }
+    }
+
+    fun end() {
+        if (dragging == null) return
+        dragging = null; delta = 0f; lastEndMs = System.currentTimeMillis()
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (names != before) onDrop(names)
+    }
+}
+
+/** What a category card needs to be reordered: the drag callbacks, and the up/down actions used by Reorder mode and screen readers. */
+private class CardReorder(
+    val dragging: Boolean, val showArrows: Boolean, val canUp: Boolean, val canDown: Boolean,
+    val onUp: () -> Unit, val onDown: () -> Unit,
+    val onStart: () -> Unit, val onDrag: (Float) -> Unit, val onEnd: () -> Unit,
+)
+
 @Composable
-private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, reorder: CardReorder, onClick: () -> Unit) {
     val color = statusColor(t.status)
     val frac = if (t.planned <= 0) (if (t.actual > 0) 1f else 0f) else (t.actual / t.planned).toFloat().coerceIn(0f, 1f)
     val anim by animateFloatAsState(frac, tween(700), label = "cat")
-    AppCard(modifier.animateContentSize(), onClick = onClick) {
-        Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
+    val actions = buildList {
+        if (reorder.canUp) add(CustomAccessibilityAction("Move up") { reorder.onUp(); true })
+        if (reorder.canDown) add(CustomAccessibilityAction("Move down") { reorder.onDown(); true })
+    }
+    AppCard(
+        modifier
+            .animateContentSize()
+            .semantics { customActions = actions }
+            .pointerInput(t.name) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { reorder.onStart() },
+                    onDrag = { change, amount -> change.consume(); reorder.onDrag(amount.y) },
+                    onDragEnd = { reorder.onEnd() },
+                    onDragCancel = { reorder.onEnd() },
+                )
+            },
+        onClick = onClick,
+    ) {
+        Column(Modifier.padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.md, bottom = Spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(t.name)
                 Spacer(Modifier.width(Spacing.md))
@@ -453,8 +595,29 @@ private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, onCl
                 }
                 Spacer(Modifier.width(Spacing.sm))
                 Pill(t.status, color)
+                if (reorder.showArrows) {
+                    IconButton(onClick = reorder.onUp, enabled = reorder.canUp) { Icon(Icons.Rounded.KeyboardArrowUp, "Move ${t.name} up") }
+                    IconButton(onClick = reorder.onDown, enabled = reorder.canDown) { Icon(Icons.Rounded.KeyboardArrowDown, "Move ${t.name} down") }
+                } else {
+                    // Drag from here at once; anywhere else on the card, press and hold first.
+                    Icon(
+                        Icons.Rounded.DragHandle, "Reorder ${t.name}: drag, or use the actions menu",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .padding(Spacing.sm)
+                            .pointerInput(t.name) {
+                                detectDragGestures(
+                                    onDragStart = { reorder.onStart() },
+                                    onDrag = { change, amount -> change.consume(); reorder.onDrag(amount.y) },
+                                    onDragEnd = { reorder.onEnd() },
+                                    onDragCancel = { reorder.onEnd() },
+                                )
+                            },
+                    )
+                }
             }
-            CardProgress(anim, color, Modifier.padding(top = Spacing.md))
+            CardProgress(anim, color, Modifier.padding(top = Spacing.md, end = Spacing.sm))
         }
     }
 }

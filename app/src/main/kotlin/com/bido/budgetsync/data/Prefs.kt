@@ -131,16 +131,34 @@ class Prefs(context: Context) {
 
     fun lastAccount(income: Boolean) = if (income) lastIncomeAccount else lastExpenseAccount
 
-    /** The icon and colour chosen for [account] (keys accountIcon.QNB, accountColor.QNB, …), or its default look. */
+    /**
+     * The look chosen for [account]: keys accountIcon.QNB, accountColor.QNB, accountLookKind.QNB (icon|emoji|app|photo),
+     * accountEmoji.QNB, accountApp.QNB (a package name) and accountPhotoVersion.QNB, or its default look.
+     */
     fun accountLook(account: String): AccountLook =
-        AccountLooks.resolve(account, sp.getString(AccountLooks.iconKey(account), null), sp.getString(AccountLooks.colorKey(account), null))
+        AccountLooks.resolve(
+            account, sp.getString(AccountLooks.iconKey(account), null), sp.getString(AccountLooks.colorKey(account), null),
+            kind = sp.getString(AccountLooks.kindKey(account), null),
+            emoji = sp.getString(AccountLooks.emojiKey(account), null),
+            app = sp.getString(AccountLooks.appKey(account), null),
+            photoVersion = sp.getLong(AccountLooks.photoVersionKey(account), 0L),
+        )
 
     fun setAccountLook(account: String, look: AccountLook) {
         sp.edit()
             .putString(AccountLooks.iconKey(account), look.icon)
             .putString(AccountLooks.colorKey(account), look.color)
+            .putString(AccountLooks.kindKey(account), look.kind)
+            .putString(AccountLooks.emojiKey(account), look.emoji)
+            .putString(AccountLooks.appKey(account), look.app)
+            .putLong(AccountLooks.photoVersionKey(account), look.photoVersion)
             .apply()
     }
+
+    /** The order the user gave the categories on Home, one name per line (see [CategoryOrder]). Empty until first reordered. */
+    var categoryOrder: List<String>
+        get() = CategoryOrder.decode(sp.getString("categoryOrder", "") ?: "")
+        set(v) = sp.edit().putString("categoryOrder", CategoryOrder.encode(v)).apply()
 
     /** Send a copy of the budget to BaseCamp after each change and every hour. On unless switched off. */
     var syncEnabled: Boolean

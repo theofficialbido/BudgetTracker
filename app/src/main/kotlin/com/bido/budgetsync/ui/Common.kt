@@ -1,6 +1,7 @@
 package com.bido.budgetsync.ui
 
 import android.view.WindowManager
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -266,16 +270,47 @@ fun accountColor(account: String): Color = lookColor(accountLook(account))
 /** The account's default icon. Not composable, so it cannot see the user's choice: prefer [AccountBadge] or [AccountGlyph]. */
 fun accountIcon(account: String): ImageVector = accountIconChoice(AccountLooks.default(account).icon).icon
 
-/** The account's chosen icon, bare, in its colour: for chips and inline labels. */
+/**
+ * The bitmap behind an app or photo look, or null for the other kinds, while it loads, and when it is gone (the app
+ * was uninstalled, the photo file is missing): the caller then draws the icon kind instead. [photo] overrides the stored
+ * photo (the picker's preview of one not saved yet).
+ */
+@Composable
+private fun lookImage(account: String, look: AccountLook, photo: ImageBitmap?): ImageBitmap? = when (look.kind) {
+    AccountLooks.KIND_APP -> rememberAppIcon(look.app)
+    AccountLooks.KIND_PHOTO -> photo ?: rememberAccountPhoto(account, look.photoVersion)
+    else -> null
+}
+
+/** An emoji sized to fill [size] whatever the phone's font size. */
+@Composable
+private fun EmojiGlyph(emoji: String, size: Dp, scale: Float = 0.8f) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Text(emoji, fontSize = with(LocalDensity.current) { (size * scale).toSp() }, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The account's chosen look, bare, in its colour: for chips and inline labels. Emoji, app icons and photos show as they are (a faded [tint] fades them too). */
 @Composable
 fun AccountGlyph(account: String, size: Dp = 18.dp, tint: Color = accountColor(account)) {
-    Icon(accountIconChoice(accountLook(account).icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    val look = accountLook(account)
+    val image = lookImage(account, look, null)
+    when {
+        image != null -> Image(
+            image, contentDescription = null, contentScale = ContentScale.Crop, alpha = tint.alpha,
+            modifier = Modifier.size(size).clip(CircleShape),
+        )
+        look.kind == AccountLooks.KIND_EMOJI && look.emoji.isNotEmpty() ->
+            Box(Modifier.alpha(tint.alpha)) { EmojiGlyph(look.emoji, size) }
+        else -> Icon(accountIconChoice(look.icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    }
 }
 
 /**
- * The account's chosen icon in a circle of its chosen colour. Use it wherever an account appears so a change of look
- * shows everywhere at once. [look] overrides the stored choice (the picker's live preview); [onBanner] draws it on a
- * near-white disc so it stands out on the green banner.
+ * The account's chosen look in a circle of the given size: its icon in its colour, an emoji on its colour, or an app
+ * icon or photo filling the circle. Use it wherever an account appears so a change of look shows everywhere at once.
+ * [look] overrides the stored choice (the picker's live preview, with [photo] for a picked photo not saved yet);
+ * [onBanner] draws it on a near-white disc so it stands out on the green banner.
  */
 @Composable
 fun AccountBadge(
@@ -284,13 +319,24 @@ fun AccountBadge(
     size: Dp = 32.dp,
     look: AccountLook = accountLook(account),
     onBanner: Boolean = false,
+    photo: ImageBitmap? = null,
 ) {
     val dark = isSystemInDarkTheme()
     val choice = accountColorChoice(look.color)
     val tint = if (dark && !onBanner) choice.dark else choice.light
     val bg = if (onBanner) Color.White.copy(alpha = 0.94f) else tint.copy(alpha = if (dark) 0.22f else 0.14f)
-    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Icon(accountIconChoice(look.icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.56f))
+    val image = lookImage(account, look, photo)
+    when {
+        image != null -> Image(
+            image, contentDescription = null, contentScale = ContentScale.Crop,
+            // Behind the picture so a transparent app icon is not left see-through.
+            modifier = modifier.size(size).clip(CircleShape).background(if (onBanner) Color.White else MaterialTheme.colorScheme.surfaceVariant),
+        )
+        look.kind == AccountLooks.KIND_EMOJI && look.emoji.isNotEmpty() ->
+            Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) { EmojiGlyph(look.emoji, size, 0.56f) }
+        else -> Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Icon(accountIconChoice(look.icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.56f))
+        }
     }
 }
 

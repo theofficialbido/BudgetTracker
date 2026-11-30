@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.bido.budgetsync.data.AccountBalance
 import com.bido.budgetsync.data.AccountLook
+import com.bido.budgetsync.data.AccountPhotos
 import com.bido.budgetsync.data.AccountSetting
+import com.bido.budgetsync.data.CategoryOrder
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
@@ -66,8 +68,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val entries: StateFlow<List<Entry>> = db.expenseDao().all().map { Calc.entries(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Category names to offer everywhere: the built-in ones and the ones made here. */
-    val categories: StateFlow<List<String>> = customCategories.map { Calc.categoryNames(it) }
+    private val _categoryOrder = MutableStateFlow(prefs.categoryOrder)
+
+    /** The order the user gave the categories (drag on Home); empty until they do. */
+    val categoryOrder: StateFlow<List<String>> = _categoryOrder.asStateFlow()
+
+    /** Category names to offer everywhere (Home, Add, editors): the built-in ones and the ones made here, in the saved order. */
+    val categories: StateFlow<List<String>> = combine(customCategories, _categoryOrder) { c, o -> Calc.ordered(Calc.categoryNames(c), o) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.DEFAULT_CATEGORIES)
 
     /** The emoji chosen for each category that has one, by lower-case name. */
@@ -90,8 +97,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val bookkeeping = combine(plans, closings, _bounds) { p, c, b -> Triple(p, c, b) }
 
     /** Totals for the current month: income minus spending, plus what carried in. */
-    val summary: StateFlow<MonthSummary> = combine(entries, customCategories, currentMonth, bookkeeping) { e, c, m, b ->
-        Calc.summarize(e, c, m, b.first, b.second, b.third)
+    val summary: StateFlow<MonthSummary> = combine(entries, customCategories, currentMonth, bookkeeping, _categoryOrder) { e, c, m, b, o ->
+        Calc.summarize(e, c, m, b.first, b.second, b.third).let { s ->
+            // Home lists the category cards in the user's order; totals do not depend on it.
+            val rank = Calc.ordered(s.categories.map { it.name }, o).withIndex().associate { it.value.lowercase() to it.index }
+            s.copy(categories = s.categories.sortedBy { rank[it.name.lowercase()] ?: Int.MAX_VALUE })
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Calc.summarize(emptyList(), emptyList(), YearMonth.now()))
 
     /** The earliest finished month still waiting for "carry it over" or "start at 0", if any. */
@@ -364,6 +375,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAccountLook(account: String, look: AccountLook) {
         prefs.setAccountLook(account, look)
+        if (look.kind != com.bido.budgetsync.data.AccountLooks.KIND_PHOTO) {
+            AccountPhotos.delete(getApplication(), account)   // a photo is only kept while it is the look
+        }
         _accountLooks.value = _accountLooks.value + (account to look)
     }
 
@@ -403,6 +417,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
+    /** Saves a new category order (a permutation of the names on Home). Names not listed keep their place at the end. */
+    fun setCategoryOrder(order: List<String>) {
+        val saved = Calc.ordered(categories.value, order)
+        prefs.categoryOrder = saved
+        _categoryOrder.value = saved
+    }
+
+    /** Moves [name] [delta] places up (negative) or down in the category order. */
+    fun moveCategory(name: String, delta: Int) {
+        val list = categories.value
+        val from = list.indexOfFirst { it.equals(name, ignoreCase = true) }
+        if (from >= 0) setCategoryOrder(CategoryOrder.move(list, from, from + delta))
+    }
+
     /** Changes a category's name, plan and emoji. A new name carries its entries and plan with it. Returns an error to show, or null. */
     fun editCategory(oldName: String, rawName: String, planned: Double, emoji: String): String? {
         val name = rawName.trim()
@@ -410,6 +438,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val renamed = name != oldName
         if (renamed && oldName.equals(Calc.OTHER, ignoreCase = true)) return "${Calc.OTHER} keeps its name"
         val plan = planned.coerceAtLeast(0.0)
+        // A renamed category keeps its place: save the order as shown now, with the new name in it.
+        if (renamed) {
+            val shown = categories.value
+            val renamedOrder = CategoryOrder.rename(Calc.ordered(shown, _categoryOrder.value), oldName, name)
+            prefs.categoryOrder = renamedOrder
+            _categoryOrder.value = renamedOrder
+        }
         viewModelScope.launch {
             db.withTransaction {
                 val row = db.customCategoryDao().find(oldName)
