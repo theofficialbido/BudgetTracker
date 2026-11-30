@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -28,15 +28,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,9 +53,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,25 +64,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.AccountBalance
+import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategorySummary
 import com.bido.budgetsync.data.Entry
+import com.bido.budgetsync.data.MerchantName
 import com.bido.budgetsync.data.MonthSummary
 import com.bido.budgetsync.data.UpdateCheck
-import java.text.DateFormat
 import java.time.LocalDate
-import java.util.Date
 
 /** Side margin for everything below the banner, which itself runs edge to edge. */
-private val Side = Modifier.padding(horizontal = 16.dp)
+private val Side = Modifier.padding(horizontal = Spacing.screen)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,9 +135,9 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 AnimatedVisibility(fabOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         ExtendedFloatingActionButton(
                             onClick = { fabOpen = false; onAdd(true) },
                             icon = { Icon(categoryIcon(MainViewModel.INCOME), null) },
@@ -145,7 +147,7 @@ fun HomeScreen(
                         )
                         ExtendedFloatingActionButton(
                             onClick = { fabOpen = false; onAdd(false) },
-                            icon = { Icon(Icons.Default.Add, null) },
+                            icon = { Icon(Icons.Rounded.Add, null) },
                             text = { Text("Add expense") },
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -157,18 +159,19 @@ fun HomeScreen(
                     containerColor = if (fabOpen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.secondary,
                     contentColor = if (fabOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondary,
                 ) {
-                    Icon(if (fabOpen) Icons.Default.Close else Icons.Default.Add, if (fabOpen) "Close menu" else "Add")
+                    Icon(if (fabOpen) Icons.Rounded.Close else Icons.Rounded.Add, if (fabOpen) "Close menu" else "Add")
                 }
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 120.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // Room under the last item for the floating button, so it never covers a button or an amount.
+                contentPadding = PaddingValues(bottom = Spacing.fabClearance),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item(key = "summary") { BalanceBanner(summary, onHistory, onSettings, onMonthDates = { editingMonth = true }) }
-                item(key = "accounts") { AccountsCard(balances, onAccount, Side) }
+                item(key = "summary") { BalanceBanner(summary, forecast, onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "accounts") { AccountsRow(balances, onAccount, Side) }
 
                 pendingClose?.let { p ->
                     item(key = "close") {
@@ -178,29 +181,23 @@ fun HomeScreen(
 
                 if (pending.isNotEmpty()) {
                     item(key = "pending") {
-                        NoticeCard(Icons.Default.Sms, MaterialTheme.colorScheme.tertiary, Side.clickable(onClick = onReview)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${pending.size} bank message${if (pending.size == 1) "" else "s"} to review", fontWeight = FontWeight.SemiBold)
-                                    Text("Detected from SMS, waiting for you to confirm.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                TextButton(onClick = onReview) { Text("Review") }
-                            }
-                        }
+                        NoticeRow(
+                            Icons.Rounded.MarkEmailUnread, MaterialTheme.colorScheme.tertiary,
+                            title = "${pending.size} to review",
+                            subtitle = "Bank message${if (pending.size == 1) "" else "s"} waiting for you to confirm",
+                            onClick = onReview, modifier = Side,
+                        )
                     }
                 }
 
                 (update as? UpdateCheck.Available)?.let { available ->
                     item(key = "update") {
-                        NoticeCard(Icons.Default.SystemUpdate, MaterialTheme.colorScheme.secondary, Side.clickable(onClick = onSettings)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Update available (${available.info.versionName})", fontWeight = FontWeight.SemiBold)
-                                    Text("Your data is kept.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                TextButton(onClick = onSettings) { Text("Install") }
-                            }
-                        }
+                        NoticeRow(
+                            Icons.Rounded.SystemUpdate, MaterialTheme.colorScheme.secondary,
+                            title = "Update available (${available.info.versionName})",
+                            subtitle = "Your data is kept. Tap to install.",
+                            onClick = onSettings, modifier = Side,
+                        )
                     }
                 }
 
@@ -210,16 +207,18 @@ fun HomeScreen(
 
                 if (templates.isNotEmpty()) {
                     item(key = "quick") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SectionTitle("Quick add", Side)
-                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column {
+                            SectionHeader("Quick add", Side)
+                            LazyRow(contentPadding = PaddingValues(horizontal = Spacing.screen), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                 items(templates.take(5)) { t ->
                                     AssistChip(
                                         onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); vm.quickAdd(t) },
-                                        label = { Text(t.label) },
+                                        label = { Text(t.displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         leadingIcon = { CategoryGlyph(t.category) },
                                         shape = CircleShape,
-                                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        colors = AssistChipDefaults.assistChipColors(containerColor = cardColor()),
+                                        border = AssistChipDefaults.assistChipBorder(enabled = true, borderColor = MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.widthIn(max = 240.dp),
                                     )
                                 }
                             }
@@ -227,20 +226,22 @@ fun HomeScreen(
                     }
                 }
 
-                item(key = "cat-title") {
-                    Row(Side.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SectionTitle("Categories", Modifier.weight(1f))
-                        TextButton(onClick = { addingCategory = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Add category") }
-                    }
-                }
+                item(key = "cat-title") { SectionHeader("Categories", Side, action = "History", onAction = onHistory) }
                 items(summary.categories, key = { "cat-${it.name}" }) { t ->
                     CategoryCard(t, Side) { onCategory(t.name) }
                 }
+                item(key = "cat-add") {
+                    TextButton(onClick = { addingCategory = true }, modifier = Side) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("Add category")
+                    }
+                }
 
-                item(key = "recent-title") { SectionTitle("Recent", Side) }
+                item(key = "recent-title") { SectionHeader("Recent", Side) }
                 item(key = "filters") {
                     val options = listOf<String?>(null, MainViewModel.INCOME, MainViewModel.TRANSFER) + categories
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.screen), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         items(options) { o ->
                             FilterChip(selected = filter == o, onClick = { filter = o }, label = { Text(o ?: "All") })
                         }
@@ -250,9 +251,9 @@ fun HomeScreen(
                 if (shown.isEmpty()) {
                     item(key = "empty") {
                         if (entries.isEmpty()) {
-                            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here yet", "Tap + to add your first expense.")
+                            EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Tap + to add your first expense.")
                         } else {
-                            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here", "Nothing in this filter.")
+                            EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here", "Nothing in this filter.")
                         }
                     }
                 }
@@ -261,12 +262,7 @@ fun HomeScreen(
                     val label = dateLabel(e.date?.toString() ?: "")
                     if (label != lastLabel) {
                         lastLabel = label
-                        item(key = "h-$label-${e.key}") {
-                            Text(
-                                label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Side.padding(top = 4.dp),
-                            )
-                        }
+                        item(key = "h-$label-${e.key}") { DayHeader(label, Side) }
                     }
                     item(key = e.key) {
                         EntryRow(e, Side.animateItem()) { editing = e }
@@ -315,92 +311,122 @@ fun HomeScreen(
     }
 }
 
-/** The banner: what is left to spend this month, how far through the plan you are, and the three totals. */
+/** "Today", "Yesterday", "Mon 28 Sep" above a day's entries. */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, onHistory: () -> Unit, onSettings: () -> Unit, onMonthDates: () -> Unit) {
+fun DayHeader(label: String, modifier: Modifier = Modifier) {
+    Text(
+        label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(top = Spacing.xs),
+    )
+}
+
+/**
+ * The banner: the month, one hero number (left to spend), a slim bar of spent against planned, and one quiet line
+ * with money in, money out and the days left.
+ */
+@Composable
+private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
-        title = "Budget",
-        subtitle = monthLabel(summary.month),
+        title = monthLabel(summary.month),
         actions = {
-            HeaderAction(Icons.Default.DateRange, "Month dates", onMonthDates)
-            HeaderAction(Icons.Default.BarChart, "History and trends", onHistory)
-            HeaderAction(Icons.Default.Settings, "Settings", onSettings)
+            HeaderAction(Icons.Rounded.CalendarMonth, "Month dates", onMonthDates)
+            HeaderAction(Icons.Rounded.Settings, "Settings", onSettings)
         },
     ) {
-        Text("Left to spend", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
+        Text("Left to spend", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = Spacing.sm))
         val animated by animateFloatAsState(summary.left.toFloat(), tween(700), label = "left")
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
+            FitText(
                 money(animated.toDouble()),
-                color = if (summary.left < 0) onBannerStatus("OVER") else Color.White,
-                fontSize = 40.sp, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.displaySmall,
+                color = if (summary.left < 0) onBannerStatus("OVER") else OnBanner,
+                minFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
-            Text(" EGP", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, modifier = Modifier.padding(bottom = 7.dp))
+            Text(
+                " EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, modifier = Modifier.alignByBaseline(),
+            )
         }
         when {
             summary.carriedIn > 0.5 -> "Includes ${money(summary.carriedIn)} carried over"
             summary.carriedIn < -0.5 -> "Starts ${money(-summary.carriedIn)} in the red"
             else -> null
-        }?.let { Text(it, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp) }
+        }?.let { Text(it, color = OnBannerMuted, style = MaterialTheme.typography.bodySmall) }
 
         val planned = summary.total.planned
-        val spentFrac = if (planned <= 0) (if (summary.total.actual > 0) 1f else 0f) else (summary.total.actual / planned).toFloat().coerceIn(0f, 1f)
+        val spent = summary.total.actual
+        val spentFrac = if (planned <= 0) (if (spent > 0) 1f else 0f) else (spent / planned).toFloat().coerceIn(0f, 1f)
         val animFrac by animateFloatAsState(spentFrac, tween(700), label = "spent")
-        HeaderProgress(animFrac, onBannerStatus(summary.total.status))
-        HeaderTiles(
-            Triple("Received", money(summary.incomeReceived), Color.White),
-            Triple("Spent", money(summary.total.actual), Color.White),
-            Triple("Planned", money(planned), Color.White),
+        Row(Modifier.padding(top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+            HeaderProgress(animFrac, onBannerStatus(summary.total.status), Modifier.weight(1f))
+            Spacer(Modifier.width(Spacing.md))
+            Text(
+                if (planned > 0) "${money(spent)} / ${money(planned)}" else "${money(spent)} spent",
+                color = OnBannerMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            )
+        }
+        StatLine(
+            listOf(
+                "${money(summary.incomeReceived)} in",
+                "${money(spent)} out",
+                "${forecast.daysLeft} day${if (forecast.daysLeft == 1) "" else "s"} left",
+            ),
+            color = OnBannerMuted,
+            modifier = Modifier.padding(top = Spacing.sm),
         )
         if (planned <= 0) {
             Text(
                 "Set a plan in each category below. Left to spend only needs the income and spending you enter here.",
-                color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp),
+                color = OnBannerMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Spacing.sm),
             )
         }
     }
 }
 
-/** What you can spend per day, and whether the month is on course, from this month's pace so far. */
+/** What you can spend per day to last the month, in two short lines, plus a warning only when something is off pace. */
 @Composable
 private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
+    val days = "${f.daysLeft} day${if (f.daysLeft == 1) "" else "s"}"
     AppCard(modifier) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Default.Speed, null, tint = MaterialTheme.colorScheme.primary) }
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            TonalIcon(Icons.Rounded.Speed, MaterialTheme.colorScheme.primary, size = 36.dp, iconSize = 20.dp)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
                 if (f.leftToSpend <= 0) {
-                    Text("Nothing left to spend", fontWeight = FontWeight.Bold, color = statusColor("OVER"))
+                    Text("Nothing left to spend", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${f.daysLeft} day${if (f.daysLeft == 1) "" else "s"} left this month. Add income when it arrives and this updates.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "$days to go. Add income when it arrives and this updates.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("About ", style = MaterialTheme.typography.bodyMedium)
-                        Text(money(f.safePerDay), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(" EGP a day", style = MaterialTheme.typography.bodyMedium)
-                    }
                     Text(
-                        "to last the month: ${money(f.leftToSpend)} EGP left, ${f.daysLeft} day${if (f.daysLeft == 1) "" else "s"} to go.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        buildAnnotatedString {
+                            append("About ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(money(f.safePerDay)) }
+                            append(" EGP a day")
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal),
+                    )
+                    Text(
+                        "to last the $days left",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 f.projectedTotal?.let { projected ->
                     val over = projected > f.plannedTotal
                     Text(
-                        "At this pace you'll spend ${money(projected)} of ${money(f.plannedTotal)} EGP planned.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (over) statusColor("WATCH") else MaterialTheme.colorScheme.onSurface,
+                        "At this pace: ${money(projected)} of ${money(f.plannedTotal)} planned",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (over) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                f.atRisk.forEach { c ->
+                f.atRisk.firstOrNull()?.let { c ->
+                    val more = f.atRisk.size - 1
                     Text(
-                        "${c.name} is heading for ${money(c.projected)} against a ${money(c.planned)} plan.",
-                        fontSize = 13.sp, color = statusColor("WATCH"),
+                        "${c.name} heading for ${money(c.projected)} of ${money(c.planned)}" + if (more > 0) " (+$more more)" else "",
+                        style = MaterialTheme.typography.bodySmall, color = statusColor("WATCH"),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -413,94 +439,104 @@ private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, onCl
     val color = statusColor(t.status)
     val frac = if (t.planned <= 0) (if (t.actual > 0) 1f else 0f) else (t.actual / t.planned).toFloat().coerceIn(0f, 1f)
     val anim by animateFloatAsState(frac, tween(700), label = "cat")
-    AppCard(modifier.clickable(onClick = onClick).animateContentSize()) {
-        Column(Modifier.padding(14.dp)) {
+    AppCard(modifier.animateContentSize(), onClick = onClick) {
+        Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(t.name)
-                Spacer(Modifier.size(12.dp))
+                Spacer(Modifier.width(Spacing.md))
                 Column(Modifier.weight(1f)) {
-                    Text(t.name, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                    Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${money(t.actual)} of ${money(t.planned)} EGP",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     )
                 }
+                Spacer(Modifier.width(Spacing.sm))
                 Pill(t.status, color)
             }
-            CardProgress(anim, color, Modifier.padding(top = 12.dp))
+            CardProgress(anim, color, Modifier.padding(top = Spacing.md))
         }
     }
 }
 
+/** A category's icon (or emoji) in a soft circle of its colour. */
 @Composable
-fun IconBadge(category: String) {
+fun IconBadge(category: String, size: Dp = 40.dp) {
     val color = categoryColor(category)
-    Box(
-        Modifier.size(40.dp).clip(CircleShape).background(color.copy(alpha = 0.15f)),
-        contentAlignment = Alignment.Center,
-    ) { CategoryGlyph(category, 24.dp, color) }
+    Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        CategoryGlyph(category, size * 0.55f, color)
+    }
 }
 
-
-/** One line per entry. Income shows the account it arrived in; a transfer shows "QNB → HSBC" in grey, as neither income nor spending. */
+/**
+ * One line per entry: what it was (merchant names tidied for display), its category and account, and the amount.
+ * A transfer shows "QNB → HSBC" in grey, as neither income nor spending.
+ */
 @Composable
 fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    AppCard(modifier.clickable(onClick = onClick)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    AppCard(modifier, onClick = onClick) {
+        Row(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(e.category)
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f)) {
-                Text(e.description.ifBlank { e.category }, maxLines = 1, fontSize = 16.sp)
-                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    MerchantName.clean(e.description).ifBlank { e.category },
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Row(Modifier.padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     if (e.isTransfer) {
-                        Text(transferLabel(e.account, e.toAccount), fontSize = 12.sp, color = transferColor(), fontWeight = FontWeight.Medium)
+                        TransferLabel(e.account, e.toAccount)
                     } else {
-                        CategoryTag(e.category, Modifier.widthIn(max = 150.dp))
+                        CategoryTag(e.category, Modifier.weight(1f, fill = false))
                         e.account?.let {
-                            Text(" · $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Spacer(Modifier.width(Spacing.sm))
+                            AccountLabel(it)
                         }
                     }
                 }
             }
             Text(
                 (if (e.isIncome) "+" else "") + moneyPrecise(e.amount),
-                fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                style = MaterialTheme.typography.titleSmall,
                 color = when {
                     e.isIncome -> incomeColor()
                     e.isTransfer -> transferColor()
                     else -> MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.padding(start = 8.dp),
+                maxLines = 1,
+                modifier = Modifier.padding(start = Spacing.sm),
             )
         }
     }
 }
 
-/** The four accounts' balances, side by side just under the banner. Tap one to see it. */
+/**
+ * The four accounts as small tiles just under the banner: each one's badge in its colour, its name and balance.
+ * Tap one to open it. Until any balance is set, a quiet line offers to set the starting balances.
+ */
 @Composable
-private fun AccountsCard(balances: List<AccountBalance>, onAccount: (String) -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier) {
-        Row(Modifier.padding(vertical = 6.dp, horizontal = 4.dp)) {
+private fun AccountsRow(balances: List<AccountBalance>, onAccount: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             balances.forEach { b ->
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onAccount(b.name) }
-                        .padding(vertical = 8.dp, horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        accountIcon(b.name), null, Modifier.size(20.dp),
-                        tint = if (b.hub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        money(b.balance), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1,
-                        color = if (b.balance < 0) statusColor("OVER") else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Text(b.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
+                AccountTile(b.name, b.balance, Modifier.weight(1f), onClick = { onAccount(b.name) })
+            }
+        }
+        val neverSet = balances.isNotEmpty() && balances.all { it.balance == 0.0 && it.openingBalance == 0.0 }
+        if (neverSet) {
+            Row(
+                Modifier
+                    .padding(top = Spacing.xs)
+                    .clip(RoundedCornerShape(Corners.chip))
+                    .clickable(role = Role.Button) { onAccount(balances.firstOrNull()?.name ?: Accounts.HUB) }
+                    .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(Spacing.sm))
+                Text("Set your starting balances", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

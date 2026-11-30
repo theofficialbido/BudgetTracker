@@ -1,0 +1,66 @@
+package com.bido.budgetsync.data
+
+/**
+ * Turns a raw merchant text from a bank message ("GEIDEA*DEUTSCH REST") into something readable ("Deutsch Rest").
+ * Display only: stored descriptions are never rewritten, so the training log and matching keep the original text.
+ *
+ * - A payment-processor prefix up to and including a '*' is dropped when it is a known processor (Geidea, Kashier,
+ *   Paymob, Fawry, …) or a single ALL-CAPS token of at most 10 characters ("SQ *", "UBR*"). Repeated prefixes go too.
+ *   If nothing would be left, the text is kept.
+ * - Runs of whitespace become one space; stray '*' at either end are trimmed.
+ * - Words written entirely in capitals are put in Title Case ("DEUTSCH" -> "Deutsch", "AL-AHLY" -> "Al-Ahly"),
+ *   except common acronyms (ATM, IPN, KFC, QNB, …) and words with digits. Mixed-case words and Arabic are left alone.
+ */
+object MerchantName {
+    private val PROCESSORS = setOf(
+        "GEIDEA", "GEIDEAE", "KASHIER", "PAYMOB", "FAWRY", "FAWRYPAY", "PAYSKY", "ACCEPT", "OPAY", "VALU", "MPGS",
+        "PAYPAL", "PP", "SQ", "SP", "TST", "STRIPE", "CHECKOUT", "ADYEN", "PAYTABS", "AMAZON PAY", "GOOGLE", "APPLE",
+    )
+
+    private val ACRONYMS = setOf(
+        "ATM", "IPN", "KFC", "QNB", "HSBC", "CIB", "NBE", "EGP", "USD", "EUR", "GBP", "POS", "ID", "UK", "USA", "UAE",
+        "KSA", "LLC", "SAE", "DHL", "BM", "NBK", "ADIB", "AAIB", "TV", "PC", "B.TECH", "BTECH", "H&M", "IKEA",
+        "WE", "VIP", "BMW", "CBE", "EG",
+    )
+
+    private val WHITESPACE = Regex("[\\s\\u00A0]+")
+    private val CAPS_TOKEN =Regex("^[A-Z0-9]*[A-Z][A-Z0-9]*$")
+
+    fun clean(raw: String): String {
+        var text = raw.replace(WHITESPACE, " ").trim().trim('*').trim()
+        while (true) {
+            val star = text.indexOf('*')
+            if (star <= 0) break
+            val prefix = text.substring(0, star).trim()
+            val rest = text.substring(star + 1).trim().trimStart('*').trim()
+            if (rest.isEmpty() || !isProcessor(prefix)) break
+            text = rest
+        }
+        if (text.isEmpty()) return ""
+        return text.split(' ').joinToString(" ") { titleCaseIfShouting(it) }
+    }
+
+    private fun isProcessor(prefix: String): Boolean =
+        prefix.uppercase() in PROCESSORS || (prefix.length <= 10 && CAPS_TOKEN.matches(prefix))
+
+    private fun titleCaseIfShouting(word: String): String {
+        val letters = word.filter { it.isLetter() }
+        if (letters.isEmpty()) return word
+        if (letters.any { it.isLowerCase() } || letters.none { it.isUpperCase() }) return word   // mixed case or no case (Arabic)
+        if (word.any { it.isDigit() }) return word
+        if (word.trim('.', ',', ':', ';', '(', ')').uppercase() in ACRONYMS) return word
+        // Capitalise the first letter of each part, so "AL-AHLY" reads "Al-Ahly" and "O'NEILL" reads "O'neill".
+        val out = StringBuilder(word.length)
+        var startOfPart = true
+        for (c in word) {
+            if (c.isLetter()) {
+                out.append(if (startOfPart) c.uppercaseChar() else c.lowercaseChar())
+                startOfPart = false
+            } else {
+                out.append(c)
+                if (c == '-' || c == '/' || c == '&' || c == '.' || c == '(' || c == '*') startOfPart = true
+            }
+        }
+        return out.toString()
+    }
+}

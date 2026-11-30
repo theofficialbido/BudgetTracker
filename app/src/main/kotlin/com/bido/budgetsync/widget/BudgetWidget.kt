@@ -67,6 +67,8 @@ class BudgetWidget : AppWidgetProvider() {
             )
             return RemoteViews(context.packageName, R.layout.widget_budget).apply {
                 setTextViewText(R.id.widget_left, String.format(Locale.US, "%,.0f EGP", summary.left))
+                // the same soft coral as the app's banner when the month is in the red
+                setTextColor(R.id.widget_left, if (summary.left < 0) 0xFFFFBDB2.toInt() else 0xFFFFFFFF.toInt())
                 setTextViewText(R.id.widget_sub, "left to spend")
                 setOnClickPendingIntent(R.id.widget_root, open(context, null, 10))
                 setOnClickPendingIntent(R.id.widget_add_expense, open(context, "expense", 11))

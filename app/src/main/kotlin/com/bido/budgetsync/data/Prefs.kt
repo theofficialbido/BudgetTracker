@@ -123,6 +123,17 @@ class Prefs(context: Context) {
 
     fun lastAccount(income: Boolean) = if (income) lastIncomeAccount else lastExpenseAccount
 
+    /** The icon and colour chosen for [account] (keys accountIcon.QNB, accountColor.QNB, …), or its default look. */
+    fun accountLook(account: String): AccountLook =
+        AccountLooks.resolve(account, sp.getString(AccountLooks.iconKey(account), null), sp.getString(AccountLooks.colorKey(account), null))
+
+    fun setAccountLook(account: String, look: AccountLook) {
+        sp.edit()
+            .putString(AccountLooks.iconKey(account), look.icon)
+            .putString(AccountLooks.colorKey(account), look.color)
+            .apply()
+    }
+
     /** Send a copy of the budget to BaseCamp after each change and every hour. On unless switched off. */
     var syncEnabled: Boolean
         get() = sp.getBoolean("syncEnabled", true)

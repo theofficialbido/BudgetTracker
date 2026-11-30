@@ -1,9 +1,13 @@
 package com.bido.budgetsync.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,15 +15,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -34,11 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Amounts
@@ -60,6 +65,7 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
     val all by vm.entries.collectAsState()
     val b = balances.firstOrNull { it.name == account } ?: balances.first()
     var editingOpening by remember { mutableStateOf(false) }
+    var editingLook by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Entry?>(null) }
     val mine = remember(all, b.name) {
         Calc.entriesOf(all, b.name).sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt })
@@ -68,49 +74,65 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = Spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             item(key = "header") {
                 GradientHeader(
                     title = b.name,
                     subtitle = if (b.hub) "Main account, funds the others" else "Account",
                     onBack = onBack,
+                    actions = { HeaderAction(Icons.Rounded.Palette, "Change ${b.name} icon and colour") { editingLook = true } },
                 ) {
-                    Text("Balance", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            moneyPrecise(b.balance), color = if (b.balance < 0) onBannerStatus("OVER") else Color.White,
-                            fontSize = 36.sp, fontWeight = FontWeight.Bold,
+                    Row(Modifier.padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                        AccountBadge(
+                            b.name, size = 48.dp, onBanner = true,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClickLabel = "Change icon and colour", role = Role.Button) { editingLook = true },
                         )
-                        Text(" EGP", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, modifier = Modifier.padding(bottom = 6.dp))
+                        Spacer(Modifier.width(Spacing.md))
+                        Column(Modifier.weight(1f)) {
+                            Text("Balance", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge)
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                FitText(
+                                    moneyPrecise(b.balance),
+                                    style = MaterialTheme.typography.displaySmall,
+                                    color = if (b.balance < 0) onBannerStatus("OVER") else OnBanner,
+                                    minFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                                )
+                                Text(" EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
+                            }
+                        }
                     }
                     Text(
                         "From ${moneyPrecise(b.openingBalance)} EGP on ${b.openingDay.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))}",
-                        color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp,
+                        color = OnBannerMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Spacing.sm),
                     )
                 }
             }
             item(key = "opening") {
                 AppCard(Side) {
-                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.md, bottom = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Opening balance", fontWeight = FontWeight.SemiBold)
+                            Text("Opening balance", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "What ${b.name} held at the start of its opening day. Entries from that day on are added.",
-                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         TextButton(onClick = { editingOpening = true }) {
-                            Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
-                            Text(" Change")
+                            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text("Change")
                         }
                     }
                 }
             }
-            item(key = "title") { SectionTitle("Entries", Side) }
+            item(key = "title") { SectionHeader("Entries", Side) }
             if (mine.isEmpty()) {
-                item(key = "empty") { EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here yet", "Entries paid from or into ${b.name} show up here.") }
+                item(key = "empty") { EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Entries paid from or into ${b.name} show up here.") }
             }
             mine.forEach { e ->
                 item(key = e.key) {
@@ -120,7 +142,8 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
                         if (!counted) {
                             Text(
                                 "Before the opening day, not counted",
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Side.padding(start = 12.dp, top = 2.dp),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Side.padding(start = Spacing.md, top = Spacing.xxs),
                             )
                         }
                     }
@@ -130,6 +153,9 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
     }
 
     editing?.let { EntryEditor(vm, it, categories, onDismiss = { editing = null }) }
+    if (editingLook) {
+        AccountLookSheet(b.name, b.balance, onSave = { vm.setAccountLook(b.name, it) }, onDismiss = { editingLook = false })
+    }
     if (editingOpening) {
         OpeningDialog(b.name, b.openingBalance, b.openingDay, onSave = { amount, day -> vm.setOpening(b.name, amount, day) }, onDismiss = { editingOpening = false })
     }
@@ -159,7 +185,7 @@ fun OpeningDialog(account: String, balance: Double, day: LocalDate, onSave: (Dou
                 Text("On", style = MaterialTheme.typography.titleSmall)
                 FilterChip(
                     selected = true, onClick = { picking = true },
-                    leadingIcon = { Icon(Icons.Default.CalendarMonth, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp)) },
                     label = { Text(date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH))) },
                 )
                 Text(
@@ -193,26 +219,38 @@ fun OpeningDialog(account: String, balance: Double, day: LocalDate, onSave: (Dou
 fun AccountsSettings(vm: MainViewModel) {
     val settings by vm.accountSettings.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    var editingLook by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
             "${Accounts.HUB} is the main account that funds the others. Each balance is its opening balance plus every entry " +
-                "from its opening day on. Entries saved before accounts existed are not counted.",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "from its opening day on. Entries saved before accounts existed are not counted. Tap an icon to change its look.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         settings.forEach { s ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(accountIcon(s.name), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(s.name, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs)) {
+                AccountBadge(
+                    s.name, size = 40.dp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "Change ${s.name} icon and colour", role = Role.Button) { editingLook = s.name },
+                )
+                Column(Modifier.weight(1f).padding(start = Spacing.md)) {
+                    Text(s.name, style = MaterialTheme.typography.titleSmall)
                     val day = runCatching { LocalDate.parse(s.openingDay) }.getOrNull()
                     Text(
                         "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                IconButton(onClick = { editingLook = s.name }) {
+                    Icon(Icons.Rounded.Palette, "Change ${s.name} icon and colour", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { editing = s.name }) { Text("Change") }
             }
         }
+    }
+    editingLook?.let { name ->
+        AccountLookSheet(name, balance = null, onSave = { vm.setAccountLook(name, it) }, onDismiss = { editingLook = null })
     }
     editing?.let { name ->
         val s = settings.first { it.name == name }

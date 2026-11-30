@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,16 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BreakfastDining
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -45,6 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.bido.budgetsync.MainViewModel
+import com.bido.budgetsync.data.AccountLook
+import com.bido.budgetsync.data.AccountLooks
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Amounts
 import com.bido.budgetsync.data.Calc
@@ -159,15 +159,29 @@ fun money(v: Double): String = String.format(Locale.US, "%,.0f", v)
 fun moneyPrecise(v: Double): String =
     if (v % 1.0 == 0.0) money(v) else String.format(Locale.US, "%,.2f", v)
 
+/** A short figure for narrow tiles: "9,999", "12.3k", "123k", "1.2M". Use [money] wherever there is room. */
+fun moneyShort(v: Double): String {
+    val a = kotlin.math.abs(v)
+    val sign = if (v < 0 && a >= 0.5) "-" else ""
+    fun trim(x: Double, digits: Int) = String.format(Locale.US, "%.${digits}f", x).removeSuffix(".0")
+    return when {
+        a < 10_000 -> money(v)
+        a < 99_950 -> sign + trim(a / 1_000, 1) + "k"
+        a < 999_500 -> sign + trim(a / 1_000, 0) + "k"
+        else -> sign + trim(a / 1_000_000, 1) + "M"
+    }
+}
+
 @Composable
 fun incomeColor(): Color = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
 
+/** OK is green, WATCH amber, OVER and UNPLANNED a soft coral (never a shouting red). */
 @Composable
 fun statusColor(status: String): Color {
     val dark = isSystemInDarkTheme()
     return when (status) {
-        "OVER", "UNPLANNED" -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
-        "WATCH" -> if (dark) Color(0xFFFFCC80) else Color(0xFFB26A00)
+        "OVER", "UNPLANNED" -> negativeColor()
+        "WATCH" -> if (dark) Color(0xFFFFCC80) else Color(0xFFA35F00)
         else -> incomeColor()
     }
 }
@@ -179,39 +193,165 @@ fun accentFor(category: String): Color = categoryColor(category)
 @Composable
 fun transferColor(): Color = if (isSystemInDarkTheme()) Color(0xFFB0BEC5) else Color(0xFF607D8B)
 
-fun accountIcon(account: String): ImageVector = when (account) {
-    Accounts.CASH -> Icons.Default.AccountBalanceWallet
-    Accounts.TELDA -> Icons.Default.CreditCard
-    else -> Icons.Default.AccountBalance
+// ---- accounts: each one's icon and colour ----------------------------------------------------------------------
+
+/** The icon and colour chosen for each account, by name. Provided once for the whole app from [MainViewModel.accountLooks]. */
+val LocalAccountLooks = compositionLocalOf { emptyMap<String, AccountLook>() }
+
+/** One icon the user can pick for an account: its stored id, the Material Symbols Rounded glyph, and a spoken name. */
+data class AccountIconChoice(val id: String, val icon: ImageVector, val label: String)
+
+/** One colour the user can pick: its stored id, a deeper shade for light theme, a lighter one for dark, and its name. */
+data class AccountColorChoice(val id: String, val light: Color, val dark: Color, val label: String)
+
+val AccountIconChoices: List<AccountIconChoice> = listOf(
+    AccountIconChoice("account_balance", Icons.Rounded.AccountBalance, "Bank"),
+    AccountIconChoice("credit_card", Icons.Rounded.CreditCard, "Card"),
+    AccountIconChoice("account_balance_wallet", Icons.Rounded.AccountBalanceWallet, "Wallet"),
+    AccountIconChoice("payments", Icons.Rounded.Payments, "Banknotes"),
+    AccountIconChoice("savings", Icons.Rounded.Savings, "Piggy bank"),
+    AccountIconChoice("smartphone", Icons.Rounded.Smartphone, "Phone"),
+    AccountIconChoice("store", Icons.Rounded.Store, "Shop"),
+    AccountIconChoice("lock", Icons.Rounded.Lock, "Safe"),
+    AccountIconChoice("currency_exchange", Icons.Rounded.CurrencyExchange, "Exchange"),
+    AccountIconChoice("attach_money", Icons.Rounded.AttachMoney, "Money"),
+    AccountIconChoice("card_membership", Icons.Rounded.CardMembership, "Membership card"),
+    AccountIconChoice("monetization_on", Icons.Rounded.MonetizationOn, "Coin"),
+    AccountIconChoice("euro", Icons.Rounded.Euro, "Euro"),
+    AccountIconChoice("currency_pound", Icons.Rounded.CurrencyPound, "Pound"),
+    AccountIconChoice("home", Icons.Rounded.Home, "Home"),
+    AccountIconChoice("work", Icons.Rounded.Work, "Work"),
+    AccountIconChoice("school", Icons.Rounded.School, "School"),
+    AccountIconChoice("flight", Icons.Rounded.Flight, "Travel"),
+    AccountIconChoice("shopping_bag", Icons.Rounded.ShoppingBag, "Shopping"),
+    AccountIconChoice("local_atm", Icons.Rounded.LocalAtm, "ATM"),
+    AccountIconChoice("contactless", Icons.Rounded.Contactless, "Contactless"),
+    AccountIconChoice("qr_code", Icons.Rounded.QrCode, "QR code"),
+    AccountIconChoice("receipt", Icons.Rounded.Receipt, "Receipt"),
+    AccountIconChoice("star", Icons.Rounded.Star, "Star"),
+)
+
+/** Distinct from income green and the over coral, and readable as an icon tint in both themes (at least 3:1 on its badge). */
+val AccountColorChoices: List<AccountColorChoice> = listOf(
+    AccountColorChoice("purple", Color(0xFF6B3FB8), Color(0xFFC9AEF7), "Purple"),
+    AccountColorChoice("indigo", Color(0xFF3C4BB8), Color(0xFFAEB8FA), "Indigo"),
+    AccountColorChoice("blue", Color(0xFF1565C0), Color(0xFF90C2F7), "Blue"),
+    AccountColorChoice("cyan", Color(0xFF00727D), Color(0xFF74D3DD), "Teal blue"),
+    AccountColorChoice("amber", Color(0xFF9A6200), Color(0xFFF2C266), "Amber"),
+    AccountColorChoice("orange", Color(0xFFB5531C), Color(0xFFFFB68A), "Orange"),
+    AccountColorChoice("brown", Color(0xFF8A5A3B), Color(0xFFDDB79C), "Brown"),
+    AccountColorChoice("crimson", Color(0xFFB0274B), Color(0xFFF59AB2), "Crimson"),
+    AccountColorChoice("magenta", Color(0xFFA02B8C), Color(0xFFEFA2DF), "Magenta"),
+    AccountColorChoice("graphite", Color(0xFF4E5A66), Color(0xFFC3CDD6), "Graphite"),
+)
+
+fun accountIconChoice(id: String): AccountIconChoice = AccountIconChoices.firstOrNull { it.id == id } ?: AccountIconChoices.first()
+fun accountColorChoice(id: String): AccountColorChoice = AccountColorChoices.firstOrNull { it.id == id } ?: AccountColorChoices.last()
+
+/** The account's chosen look, or its default. */
+@Composable
+fun accountLook(account: String): AccountLook {
+    val looks = LocalAccountLooks.current
+    return looks[account] ?: Accounts.normalize(account)?.let { looks[it] } ?: AccountLooks.default(account)
+}
+
+/** The colour of a look in the current theme. */
+@Composable
+fun lookColor(look: AccountLook): Color = accountColorChoice(look.color).let { if (isSystemInDarkTheme()) it.dark else it.light }
+
+/** The account's chosen colour in the current theme. */
+@Composable
+fun accountColor(account: String): Color = lookColor(accountLook(account))
+
+/** The account's default icon. Not composable, so it cannot see the user's choice: prefer [AccountBadge] or [AccountGlyph]. */
+fun accountIcon(account: String): ImageVector = accountIconChoice(AccountLooks.default(account).icon).icon
+
+/** The account's chosen icon, bare, in its colour: for chips and inline labels. */
+@Composable
+fun AccountGlyph(account: String, size: Dp = 18.dp, tint: Color = accountColor(account)) {
+    Icon(accountIconChoice(accountLook(account).icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+}
+
+/**
+ * The account's chosen icon in a circle of its chosen colour. Use it wherever an account appears so a change of look
+ * shows everywhere at once. [look] overrides the stored choice (the picker's live preview); [onBanner] draws it on a
+ * near-white disc so it stands out on the green banner.
+ */
+@Composable
+fun AccountBadge(
+    account: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    look: AccountLook = accountLook(account),
+    onBanner: Boolean = false,
+) {
+    val dark = isSystemInDarkTheme()
+    val choice = accountColorChoice(look.color)
+    val tint = if (dark && !onBanner) choice.dark else choice.light
+    val bg = if (onBanner) Color.White.copy(alpha = 0.94f) else tint.copy(alpha = if (dark) 0.22f else 0.14f)
+    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        Icon(accountIconChoice(look.icon).icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.56f))
+    }
 }
 
 /** "QNB → HSBC". */
 fun transferLabel(from: String?, to: String?): String = "${from ?: "?"} → ${to ?: "?"}"
 
+/** "QNB → HSBC" with each account's small icon in its colour, for rows and cards. */
+@Composable
+fun TransferLabel(
+    from: String?, to: String?, modifier: Modifier = Modifier,
+    color: Color = transferColor(), style: TextStyle = MaterialTheme.typography.labelMedium,
+) {
+    Row(
+        modifier.semantics(mergeDescendants = true) { contentDescription = "Transfer from ${from ?: "unknown"} to ${to ?: "unknown"}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (from != null) { AccountGlyph(from, 14.dp); Spacer(Modifier.width(3.dp)) }
+        Text("${from ?: "?"} → ", style = style, color = color, maxLines = 1)
+        if (to != null) { AccountGlyph(to, 14.dp); Spacer(Modifier.width(3.dp)) }
+        Text(to ?: "?", style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The account's badge-sized icon and name, e.g. in an entry row: "[icon] QNB". */
+@Composable
+fun AccountLabel(account: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelMedium, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        AccountGlyph(account, 14.dp)
+        Spacer(Modifier.width(3.dp))
+        Text(account, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /**
- * The four accounts as a row of chips. [disabled] greys one out, for example the From account in a To row.
+ * The four accounts as a row of chips, each with its chosen icon in its colour. [disabled] greys one out, for example
+ * the From account in a To row.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountChips(selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, disabled: String? = null) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Accounts.ALL.forEach { a ->
+            val enabled = a != disabled
             FilterChip(
-                selected = a == selected, onClick = { onSelect(a) }, enabled = a != disabled, label = { Text(a) },
-                leadingIcon = { Icon(accountIcon(a), null, Modifier.size(18.dp)) },
+                selected = a == selected, onClick = { onSelect(a) }, enabled = enabled, label = { Text(a) },
+                leadingIcon = {
+                    AccountGlyph(a, 18.dp, if (enabled) accountColor(a) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                },
             )
         }
     }
 }
 
 fun categoryIcon(category: String): ImageVector = when (category) {
-    MainViewModel.INCOME -> Icons.Default.Payments
-    MainViewModel.TRANSFER -> Icons.Default.SwapHoriz
-    "Claude subscription" -> Icons.Default.AutoAwesome
-    "Breakfast" -> Icons.Default.BreakfastDining
-    "Going out" -> Icons.Default.Restaurant
-    "Other" -> Icons.Default.MoreHoriz
-    else -> Icons.Default.ShoppingBag
+    MainViewModel.INCOME -> Icons.Rounded.Payments
+    MainViewModel.TRANSFER -> Icons.Rounded.SwapHoriz
+    "Claude subscription" -> Icons.Rounded.AutoAwesome
+    "Breakfast" -> Icons.Rounded.BreakfastDining
+    "Going out" -> Icons.Rounded.Restaurant
+    "Other" -> Icons.Rounded.MoreHoriz
+    else -> Icons.Rounded.ShoppingBag
 }
 
 /** The emoji chosen for each category, by lower-case name. Provided once for the whole app. */

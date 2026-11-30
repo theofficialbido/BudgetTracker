@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.bido.budgetsync.data.AccountBalance
+import com.bido.budgetsync.data.AccountLook
 import com.bido.budgetsync.data.AccountSetting
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Alerts
@@ -256,7 +257,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             db.expenseDao().insert(e)
             refreshWidget()
-            say("Added ${t.label}") {
+            say("Added ${t.displayLabel}") {
                 viewModelScope.launch {
                     db.expenseDao().delete(e.id)
                     say("Removed")
@@ -351,6 +352,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The four balances, as on Home. */
     val balances: StateFlow<List<AccountBalance>> = combine(entries, db.accountDao().all()) { e, a -> Calc.balances(e, a, LocalDate.now()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.balances(emptyList(), emptyList(), LocalDate.now()))
+
+    private val _accountLooks = MutableStateFlow(Accounts.ALL.associateWith { prefs.accountLook(it) })
+
+    /** The icon and colour chosen for each account, by name. Every screen reads this, so a change shows everywhere. */
+    val accountLooks: StateFlow<Map<String, AccountLook>> = _accountLooks.asStateFlow()
+
+    fun setAccountLook(account: String, look: AccountLook) {
+        prefs.setAccountLook(account, look)
+        _accountLooks.value = _accountLooks.value + (account to look)
+    }
 
     /** The account offered first for new income or spending: the one used last time. */
     fun lastAccount(income: Boolean): String = prefs.lastAccount(income)

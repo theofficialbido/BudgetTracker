@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.17
+
+### Changed
+- **A new look ("refined emerald"):** the same emerald and petrol colours, calmer. One clear type scale, even spacing, softer cards with rounder corners and a fine edge instead of a shadow, matching section headers and one icon style throughout. Works in the light and dark themes, with body text kept readable (at least 4.5:1).
+- **Home banner:** the month name with two small buttons (Month dates, Settings), then "Left to spend" as the one big number, a slim bar of spent against planned with "21 / 5,600" beside it, and one quiet line "0 in · 21 out · 32 days left" instead of three tiles. A negative amount shows in a soft coral. History has moved to the "History" link beside Categories.
+- **Accounts on Home:** four small tiles, each with the account's icon in its colour, its name and balance. Large balances are shortened ("12.3k") so they fit. Until any balance is set, "Set your starting balances" opens QNB to set it.
+- **To review on Home** is one compact line ("27 to review") and the whole card opens the list. The update notice works the same way.
+- The daily allowance card is shorter and calmer.
+- **Cleaner merchant names on screen:** quick add chips and entry rows drop payment-processor prefixes and stop shouting, so "GEIDEA*DEUTSCH REST" reads "Deutsch Rest" (also KASHIER*, PAYMOB*, FAWRY* and other short all-capitals prefixes). Only the display changes: what was saved, the training log and SMS matching keep the original text.
+- The list on Home leaves room at the bottom, so the + button no longer covers "Add category" or the last entry.
+- The widget uses the new banner colours and shows a negative amount in the same soft coral.
+
+### Added
+- **Account icons and colours:** choose an icon (24 plain icons such as a bank, card, wallet, banknotes, piggy bank or phone) and a colour (10 that read well in both themes and never look like income green or the over coral) for each of QNB, HSBC, Telda and Cash. Open an account and tap its icon or the palette button, or use the palette button in Settings, Accounts. The sheet shows a live preview, and Save or Cancel. The choice shows everywhere the account does: Home, the account screen, entry rows, the account chips on Add, in the entry editor and in To review, Settings and transfers ("QNB → HSBC"). To start with, QNB is a purple bank, HSBC a crimson bank, Telda a teal card and Cash an amber wallet. No bank logos are used.
+
 ## 1.16
 
 ### Added

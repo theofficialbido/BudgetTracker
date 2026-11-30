@@ -207,6 +207,8 @@ object Calc {
     /** [account] is the account of the newest of the repeated entries; quick add saves there again. */
     data class Template(val category: String, val description: String, val amount: Double, val count: Int, val account: String? = null) {
         val label get() = listOf(description.ifBlank { category }, moneyText(amount)).joinToString(" · ")
+        /** [label] with the merchant name tidied for display ("GEIDEA*DEUTSCH REST" reads "Deutsch Rest"). */
+        val displayLabel get() = listOf(MerchantName.clean(description).ifBlank { category }, moneyText(amount)).joinToString(" · ")
     }
 
     /**

@@ -172,7 +172,7 @@ fun AddExpenseScreen(
                                         if (!income) category = t.category
                                         t.account?.let { if (income) incomeAccount = it else expenseAccount = it }
                                     },
-                                    label = { Text(t.label) },
+                                    label = { Text(t.displayLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                     leadingIcon = { CategoryGlyph(t.category) },
                                     shape = CircleShape,
                                 )

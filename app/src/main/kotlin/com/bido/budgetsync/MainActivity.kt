@@ -22,6 +22,7 @@ import com.bido.budgetsync.ui.BudgetTheme
 import com.bido.budgetsync.ui.CategoryDetailScreen
 import com.bido.budgetsync.ui.HistoryScreen
 import com.bido.budgetsync.ui.HomeScreen
+import com.bido.budgetsync.ui.LocalAccountLooks
 import com.bido.budgetsync.ui.LocalCategoryEmojis
 import com.bido.budgetsync.ui.ReviewScreen
 import com.bido.budgetsync.ui.SettingsScreen
@@ -73,6 +74,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
     val categories by vm.categories.collectAsState()
     val emojis by vm.categoryEmojis.collectAsState()
+    val accountLooks by vm.accountLooks.collectAsState()
 
     LaunchedEffect(openRequest) {
         when (openRequest) {
@@ -82,7 +84,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
         if (openRequest != null) onHandled()
     }
 
-    CompositionLocalProvider(LocalCategoryEmojis provides emojis) {
+    CompositionLocalProvider(LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks) {
         when (screen) {
             Screen.HOME -> HomeScreen(
                 vm,
