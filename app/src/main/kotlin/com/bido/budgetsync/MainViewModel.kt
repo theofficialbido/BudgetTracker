@@ -23,6 +23,7 @@ import com.bido.budgetsync.data.MonthSummary
 import com.bido.budgetsync.data.PendingClose
 import com.bido.budgetsync.data.PlanOverride
 import com.bido.budgetsync.data.PendingSms
+import com.bido.budgetsync.data.ReviewConfirm
 import com.bido.budgetsync.data.Prefs
 import com.bido.budgetsync.data.SmsScanScheduler
 import com.bido.budgetsync.data.UpdateCheck
@@ -431,31 +432,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [category] "Transfer" saves a move from [account] to [toAccount].
      */
     fun confirmPending(p: PendingSms, amount: Double, description: String, category: String, account: String?, toAccount: String?) {
-        val transfer = category == TRANSFER
-        val saveAs = when {
-            transfer -> TRANSFER
-            p.incoming -> INCOME
-            else -> category
-        }
-        if (!transfer && account != null) rememberAccount(saveAs == INCOME, account)
-        viewModelScope.launch {
-            val date = Instant.ofEpochMilli(p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-            db.expenseDao().insert(
-                Expense(
-                    date = date.toString(), category = saveAs, description = description, amount = amount,
-                    account = account, toAccount = if (transfer) toAccount else null, place = p.merchant,
-                    source = if (p.sender == TeldaNotifications.SENDER) Expense.SOURCE_TELDA else Expense.SOURCE_SMS,
-                )
+        confirmPendingBatch(listOf(ReviewConfirm(p, amount, description, category, account, toAccount)))
+    }
+
+    /**
+     * Saves several reviewed items in one transaction (single confirm, swipe, selection and "Confirm all" all come here).
+     * The snackbar offers Undo, which deletes exactly the entries created and puts the items back in To review.
+     */
+    fun confirmPendingBatch(items: List<ReviewConfirm>) {
+        val valid = items.filter { it.amount > 0 && !it.p.isReversal }
+        if (valid.isEmpty()) return
+        val saved = valid.map { c ->
+            val transfer = c.category == TRANSFER
+            val saveAs = when {
+                transfer -> TRANSFER
+                c.p.incoming -> INCOME
+                else -> c.category
+            }
+            val date = Instant.ofEpochMilli(c.p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+            c to Expense(
+                date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
+                account = c.account, toAccount = if (transfer) c.toAccount else null, place = c.p.merchant,
+                source = if (c.p.sender == TeldaNotifications.SENDER) Expense.SOURCE_TELDA else Expense.SOURCE_SMS,
             )
-            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
-            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, amount, description, saveAs) }
+        }
+        saved.lastOrNull { (c, e) -> e.category != TRANSFER && c.account != null }
+            ?.let { (c, e) -> rememberAccount(e.category == INCOME, c.account!!) }
+        viewModelScope.launch {
+            db.withTransaction {
+                saved.forEach { (c, e) ->
+                    db.expenseDao().insert(e)
+                    db.pendingSmsDao().setStatus(c.p.key, PendingSms.CONFIRMED)
+                }
+            }
+            saved.forEach { (c, e) ->
+                runCatching { TrainingLog.outcome(getApplication(), c.p.key, PendingSms.CONFIRMED, c.amount, c.description, e.category) }
+            }
+            val ids = saved.map { it.second.id }
+            val keys = saved.map { it.first.p.key }
             say(
-                when (saveAs) {
+                if (saved.size > 1) "${saved.size} items confirmed"
+                else when (saved[0].second.category) {
                     TRANSFER -> "Transfer saved"
                     INCOME -> "Income confirmed"
                     else -> "Expense confirmed"
-                }
+                },
+                undo = { undoReviewConfirm(ids, keys) },
             )
+            refreshWidget()
+        }
+    }
+
+    /** Takes back a confirm: removes the entries it created and re-opens the items as PENDING, in one transaction. */
+    private fun undoReviewConfirm(entryIds: List<String>, pendingKeys: List<String>) {
+        viewModelScope.launch {
+            db.withTransaction {
+                entryIds.forEach { db.expenseDao().delete(it) }
+                pendingKeys.forEach { db.pendingSmsDao().setStatus(it, PendingSms.PENDING) }
+            }
+            pendingKeys.forEach { runCatching { TrainingLog.outcome(getApplication(), it, "", null, "", "") } }
             refreshWidget()
         }
     }
@@ -489,10 +524,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dismissPending(p: PendingSms) {
+    fun dismissPending(p: PendingSms) = dismissPendingBatch(listOf(p))
+
+    /** Dismisses items in one transaction; the snackbar offers Undo, which puts them back in To review. */
+    fun dismissPendingBatch(items: List<PendingSms>) {
+        if (items.isEmpty()) return
         viewModelScope.launch {
-            db.pendingSmsDao().setStatus(p.key, PendingSms.DISMISSED)
-            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.DISMISSED, null, "", "") }
+            db.withTransaction { items.forEach { db.pendingSmsDao().setStatus(it.key, PendingSms.DISMISSED) } }
+            items.forEach { runCatching { TrainingLog.outcome(getApplication(), it.key, PendingSms.DISMISSED, null, "", "") } }
+            val keys = items.map { it.key }
+            say(
+                if (items.size == 1) "Dismissed" else "${items.size} items dismissed",
+                undo = {
+                    viewModelScope.launch {
+                        db.withTransaction { keys.forEach { db.pendingSmsDao().setStatus(it, PendingSms.PENDING) } }
+                        keys.forEach { runCatching { TrainingLog.outcome(getApplication(), it, "", null, "", "") } }
+                    }
+                },
+            )
         }
     }
 

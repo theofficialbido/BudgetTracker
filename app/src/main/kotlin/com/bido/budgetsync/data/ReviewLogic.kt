@@ -1,0 +1,122 @@
+package com.bido.budgetsync.data
+
+import java.util.Locale
+
+/** What a review card will save. */
+enum class ReviewMode { EXPENSE, INCOME, TRANSFER }
+
+/** The values a review card currently holds: what Confirm (single, swipe or bulk) will save. */
+data class ReviewDraft(
+    val mode: ReviewMode,
+    val amount: String,
+    val description: String,
+    val category: String,
+    val account: String,
+    val from: String?,
+    val to: String?,
+) {
+    val value: Double? get() = Amounts.parse(amount)?.takeIf { it > 0 }
+    val ready: Boolean get() = value != null && (mode != ReviewMode.TRANSFER || (from != null && to != null && from != to))
+    val savedCategory: String
+        get() = when (mode) {
+            ReviewMode.INCOME -> Calc.INCOME
+            ReviewMode.TRANSFER -> Calc.TRANSFER
+            ReviewMode.EXPENSE -> category
+        }
+}
+
+/** One item to save from To review. */
+data class ReviewConfirm(
+    val p: PendingSms, val amount: Double, val description: String, val category: String, val account: String?, val toAccount: String?,
+)
+
+object ReviewLogic {
+    const val DUPLICATE_WINDOW_MS = 2 * 60 * 1000L
+
+    fun initialDraft(p: PendingSms, startAccount: String, category: String): ReviewDraft = ReviewDraft(
+        mode = if (p.isTransfer) ReviewMode.TRANSFER else if (p.incoming) ReviewMode.INCOME else ReviewMode.EXPENSE,
+        amount = java.math.BigDecimal.valueOf(p.amount).stripTrailingZeros().toPlainString(),
+        description = startDescription(p),
+        category = category,
+        account = startAccount,
+        from = if (p.isTransfer) p.account ?: Accounts.HUB else null,
+        to = if (p.isTransfer) p.toAccount ?: Accounts.CASH else null,
+    )
+
+    /** The starting description (prefill only; the stored merchant stays raw). */
+    fun startDescription(p: PendingSms): String {
+        val name = MerchantName.clean(p.merchant)
+        return when {
+            p.isTransfer && p.toAccount == Accounts.CASH && p.merchant.isBlank() -> "Cash withdrawal"
+            p.isTransfer -> name
+            p.incoming -> when {
+                p.ipn && name.isNotBlank() -> "IPN from $name"
+                p.ipn -> "IPN transfer"
+                else -> name
+            }
+            else -> name
+        }
+    }
+
+    /** A saved entry that is the other half of a move between own accounts: only "Yes, it's a transfer" is safe for it. */
+    fun isPairing(p: PendingSms, savedIds: Set<String>): Boolean =
+        !p.isReversal && !p.isTransfer && p.toAccount != null && p.matchedExpenseId != null && p.matchedExpenseId in savedIds
+
+    fun toConfirm(p: PendingSms, d: ReviewDraft): ReviewConfirm? {
+        val v = d.value ?: return null
+        if (!d.ready) return null
+        return if (d.mode == ReviewMode.TRANSFER) ReviewConfirm(p, v, d.description.trim(), Calc.TRANSFER, d.from, d.to)
+        else ReviewConfirm(p, v, d.description.trim(), d.savedCategory, d.account, null)
+    }
+
+    /** Keys of items that look like the same payment twice: same amount and cleaned merchant within two minutes. */
+    fun duplicateKeys(pending: List<PendingSms>): Set<String> {
+        val out = HashSet<String>()
+        pending.filter { !it.isReversal && MerchantName.clean(it.merchant).isNotBlank() }
+            .groupBy { Pair(Math.round(it.amount * 100), MerchantName.clean(it.merchant).lowercase()) }
+            .values.forEach { group ->
+                val sorted = group.sortedBy { it.receivedAt }
+                for (i in 1 until sorted.size) {
+                    if (sorted[i].receivedAt - sorted[i - 1].receivedAt <= DUPLICATE_WINDOW_MS) {
+                        out += sorted[i].key; out += sorted[i - 1].key
+                    }
+                }
+            }
+        return out
+    }
+
+    /** The category the user last confirmed for each cleaned merchant (lower case), newest entry wins. */
+    fun merchantCategories(expenses: List<Entry>): Map<String, String> {
+        val out = HashMap<String, String>()
+        expenses.filter { it.isSpending }
+            .sortedByDescending { it.createdAt }
+            .forEach { e ->
+                for (name in listOf(e.place, e.description)) {
+                    val key = MerchantName.clean(name).lowercase()
+                    if (key.isNotBlank()) out.putIfAbsent(key, e.category)
+                }
+            }
+        return out
+    }
+
+    /** The category to start a spending item on: what was used last for this merchant if it still exists, else Other. */
+    fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>): String {
+        val fallback = categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
+        val key = MerchantName.clean(merchant).lowercase()
+        val hit = known[key] ?: return fallback
+        return categories.firstOrNull { it.equals(hit, ignoreCase = true) } ?: fallback
+    }
+
+    /** "20 spending (3,450 EGP), 3 income (5,000 EGP), 1 transfer (200 EGP)". */
+    fun summary(items: List<ReviewConfirm>): String {
+        fun fmt(v: Double) = String.format(Locale.US, "%,.0f", v)
+        val transfers = items.filter { it.category == Calc.TRANSFER }
+        val income = items.filter { it.category == Calc.INCOME }
+        val spending = items.filter { it.category != Calc.TRANSFER && it.category != Calc.INCOME }
+        return listOfNotNull(
+            spending.takeIf { it.isNotEmpty() }?.let { "${it.size} spending (${fmt(it.sumOf { i -> i.amount })} EGP)" },
+            income.takeIf { it.isNotEmpty() }?.let { "${it.size} income (${fmt(it.sumOf { i -> i.amount })} EGP)" },
+            transfers.takeIf { it.isNotEmpty() }?.let { "${it.size} transfer${if (it.size == 1) "" else "s"} (${fmt(it.sumOf { i -> i.amount })} EGP)" },
+        ).joinToString(", ")
+    }
+}
