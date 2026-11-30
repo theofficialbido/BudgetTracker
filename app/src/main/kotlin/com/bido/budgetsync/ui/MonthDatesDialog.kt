@@ -5,16 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,8 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import com.bido.budgetsync.data.MonthBounds
 import java.time.Instant
 import java.time.LocalDate
@@ -64,24 +63,32 @@ fun MonthDatesDialog(
         onDismissRequest = onDismiss,
         title = { Text("Month dates") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = { month = month.minusMonths(1); error = null }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-                    Text(monthLabel(month), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { month = month.plusMonths(1); error = null }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { month = month.minusMonths(1); error = null }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous month")
+                    }
+                    Text(
+                        monthLabel(month), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                        maxLines = 1, modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { month = month.plusMonths(1); error = null }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next month")
+                    }
                 }
                 Text(
-                    "${start.format(dayFormat)}  to  ${end.format(dayFormat)}",
-                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth(),
+                    "${start.format(dayFormat)} to ${end.format(dayFormat)}",
+                    style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     "Start it early, or end it early. Its numbers stay under the month's name; the month before or after " +
                         "simply picks up the days.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { picking = "start"; error = null }) { Text("Change start") }
-                    OutlinedButton(onClick = { picking = "end"; error = null }) { Text("Change end") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    FilledTonalButton(onClick = { picking = "start"; error = null }, modifier = Modifier.weight(1f)) { Text("Change start", maxLines = 1) }
+                    FilledTonalButton(onClick = { picking = "end"; error = null }, modifier = Modifier.weight(1f)) { Text("Change end", maxLines = 1) }
                 }
                 if (custom) TextButton(onClick = { onReset(month); error = null }) { Text("Back to the 1st – last day") }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -115,6 +122,6 @@ fun MonthDatesDialog(
                 }) { Text(if (starting) "Start here" else "End here") }
             },
             dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
-        ) { DatePicker(state = state, title = { Text(if (starting) "  ${monthLabel(month)} starts on" else "  ${monthLabel(month)} ends on") }) }
+        ) { DatePicker(state = state, title = { Text("  ${monthLabel(month)} ${if (starting) "starts" else "ends"} on") }) }
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,29 +11,23 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,18 +37,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bido.budgetsync.MainViewModel
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.Entry
 import java.time.LocalDate
 import java.time.YearMonth
 
-private val Side = Modifier.padding(horizontal = 16.dp)
+private val Side = Modifier.padding(horizontal = Spacing.screen)
 
 /** What one expense group (same description) added up to inside a category. */
 private data class Group(val label: String, val entries: List<Entry>) {
@@ -63,7 +57,6 @@ private data class Group(val label: String, val entries: List<Entry>) {
 }
 
 /** Tap a category on Home to land here: where the money in it went, grouped by what it was spent on, then every entry. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryDetailScreen(
     vm: MainViewModel, category: String, categories: List<String>, initialMonth: String?,
@@ -98,58 +91,74 @@ fun CategoryDetailScreen(
             .map { (_, list) -> Group(list.first().description.trim().ifBlank { "(no description)" }, list) }
             .sortedByDescending { it.total }
     }
+    val days = remember(items) { items.groupBy { it.date?.toString() ?: "" }.toList() }
     val expanded = remember { mutableStateOf(setOf<String>()) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = Spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             item(key = "header") {
                 GradientHeader(
                     title = category, subtitle = if (isIncome) "Income" else "Category", onBack = onBack,
-                    actions = { if (line != null) HeaderAction(Icons.Default.Edit, "Edit category") { editingCategory = true } },
+                    actions = { if (line != null) HeaderAction(Icons.Rounded.Edit, "Edit category") { editingCategory = true } },
                 ) {
-                    // Month switcher, white on the banner.
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 12.dp).background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        IconButton(onClick = { monthText = month.minusMonths(1).toString() }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month", tint = Color.White)
-                        }
-                        Text(monthLabel(month), color = Color.White, fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = { monthText = month.plusMonths(1).toString() }, enabled = month < thisMonth) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month",
-                                tint = Color.White.copy(alpha = if (month < thisMonth) 1f else 0.35f),
-                            )
+                    // Month switcher: two compact buttons with the month between.
+                    Row(Modifier.fillMaxWidth().padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                        HeaderAction(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous month") { monthText = month.minusMonths(1).toString() }
+                        Text(
+                            monthLabel(month), color = OnBanner, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        if (month < thisMonth) {
+                            HeaderAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next month") { monthText = month.plusMonths(1).toString() }
+                        } else {
+                            Spacer(Modifier.size(48.dp))
                         }
                     }
 
-                    Text(if (isIncome) "Received" else "Spent", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(money(total), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
-                        Text(" EGP", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, modifier = Modifier.padding(bottom = 6.dp))
-                        Spacer(Modifier.weight(1f))
+                    Row(Modifier.padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(category, 48.dp)
+                        Spacer(Modifier.width(Spacing.md))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (isIncome) "Received" else "Spent", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge)
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                FitText(
+                                    money(total), style = MaterialTheme.typography.displaySmall, color = OnBanner,
+                                    minFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                                )
+                                Text(" EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
+                            }
+                        }
                         if (line != null) {
-                            Pill(line.status, onBannerStatus(line.status), Modifier.padding(bottom = 8.dp))
+                            Pill(line.status, onBannerStatus(line.status), Modifier.padding(start = Spacing.sm))
                         }
                     }
                     if (line != null) {
                         val frac = if (line.planned <= 0) (if (line.actual > 0) 1f else 0f) else (line.actual / line.planned).toFloat().coerceIn(0f, 1f)
                         val anim by animateFloatAsState(frac, tween(600), label = "detail")
-                        HeaderProgress(anim, onBannerStatus(line.status))
-                        Text(
-                            "of ${money(line.planned)} EGP planned" + if (line.planned > 0) " (${(line.percent * 100).toInt()}%)" else "",
-                            color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
-                        )
+                        Row(Modifier.padding(top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+                            HeaderProgress(anim, onBannerStatus(line.status), Modifier.weight(1f))
+                            Spacer(Modifier.width(Spacing.md))
+                            Text(
+                                if (line.planned > 0) "${money(line.actual)} / ${money(line.planned)}" else "No plan set",
+                                color = OnBannerMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                            )
+                        }
+                        if (line.planned > 0) {
+                            StatLine(
+                                listOf("${(line.percent * 100).toInt()}% of plan used"),
+                                color = OnBannerMuted, modifier = Modifier.padding(top = Spacing.sm),
+                            )
+                        }
                     }
                     if (items.isNotEmpty()) {
-                        Text(
-                            "${items.size} ${if (items.size == 1) "entry" else "entries"}, average ${moneyPrecise(total / items.size)} EGP",
-                            color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
+                        StatLine(
+                            listOf("${items.size} ${if (items.size == 1) "entry" else "entries"}", "average ${moneyPrecise(total / items.size)} EGP"),
+                            color = OnBannerMuted, modifier = Modifier.padding(top = Spacing.xs),
                         )
                     }
                 }
@@ -158,12 +167,14 @@ fun CategoryDetailScreen(
             if (line != null) {
                 item(key = "plan") {
                     AppCard(Side) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Monthly plan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(if (line.planned > 0) "${money(line.planned)} EGP" else "Not set", fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(vertical = Spacing.sm)) {
+                                Text("Monthly plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (line.planned > 0) "${money(line.planned)} EGP" else "Not set", style = MaterialTheme.typography.titleMedium)
                             }
-                            androidx.compose.material3.TextButton(onClick = { changingPlan = true }) { Text("Change plan") }
+                            IconButton(onClick = { changingPlan = true }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Change plan", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
@@ -174,39 +185,42 @@ fun CategoryDetailScreen(
                     EmptyState("Nothing here", "Nothing in $category in ${monthLabel(month)}.") { CategoryGlyph(category, 52.dp, emptyStateTint()) }
                 }
             } else {
-                item(key = "where-title") { SectionTitle("Where it went", Side) }
+                item(key = "where-title") { SectionHeader("Where it went", Side) }
                 items(groups, key = { "g-${it.label}" }) { g ->
                     val open = g.label in expanded.value
                     val share = if (total <= 0) 0f else (g.total / total).toFloat().coerceIn(0f, 1f)
                     val animShare by animateFloatAsState(share, tween(600), label = "share")
                     AppCard(
-                        Side.clickable {
-                            expanded.value = if (open) expanded.value - g.label else expanded.value + g.label
-                        }.animateContentSize(),
+                        Side.animateContentSize().semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                        onClick = { expanded.value = if (open) expanded.value - g.label else expanded.value + g.label },
                     ) {
-                        Column(Modifier.padding(14.dp)) {
+                        Column(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.md)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(g.label, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(g.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         "${g.entries.size}× · ${(share * 100).toInt()}% of ${category.lowercase()}",
-                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(moneyPrecise(g.total), fontWeight = FontWeight.SemiBold)
+                                Text(moneyPrecise(g.total), style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = Spacing.sm))
                                 Icon(
-                                    if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     if (open) "Collapse" else "Expand",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Spacing.xs),
                                 )
                             }
-                            CardProgress(animShare, accentFor(category), Modifier.padding(top = 10.dp))
+                            CardProgress(animShare, accentFor(category), Modifier.padding(top = Spacing.md))
                             AnimatedVisibility(open) {
-                                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(Modifier.padding(top = Spacing.sm)) {
                                     g.entries.forEach { e ->
-                                        Row {
+                                        Row(
+                                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { editing = e },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Text(dateLabel(e.date?.toString() ?: ""), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                            Text(moneyPrecise(e.amount), style = MaterialTheme.typography.bodyMedium)
+                                            Text(moneyPrecise(e.amount), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                                         }
                                     }
                                 }
@@ -215,9 +229,12 @@ fun CategoryDetailScreen(
                     }
                 }
 
-                item(key = "all-title") { SectionTitle("All entries", Side) }
-                items(items, key = { "e-${it.key}" }) { e ->
-                    EntryRow(e, Side) { editing = e }
+                item(key = "all-title") { SectionHeader("All entries", Side) }
+                days.forEach { (day, list) ->
+                    item(key = "d-$day") { DayHeader(dateLabel(day), Side) }
+                    items(list, key = { "e-${it.key}" }) { e ->
+                        EntryRow(e, Side) { editing = e }
+                    }
                 }
             }
         }
@@ -242,7 +259,7 @@ fun CategoryDetailScreen(
             onDismissRequest = { changingPlan = false },
             title = { Text("Plan for ${line.name}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     androidx.compose.material3.OutlinedTextField(
                         value = text, onValueChange = { text = com.bido.budgetsync.data.Amounts.clean(it) },
                         label = { Text("EGP a month") }, singleLine = true,
