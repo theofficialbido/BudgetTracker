@@ -23,10 +23,8 @@ class CalcTest {
 
     private fun summarize(
         entries: List<Entry>, custom: List<CustomCategory> = emptyList(), month: YearMonth = sep,
-        plans: Map<String, Double> = this.plans, closings: List<Closing> = emptyList(),
-    ) = Calc.summarize(entries, custom, month, plans, closings)
-
-    private fun close(month: YearMonth, reset: Boolean) = Closing(month, reset)
+        plans: Map<String, Double> = this.plans,
+    ) = Calc.summarize(entries, custom, month, plans)
 
     @Test fun addsUpEntriesPerCategoryAndInTotal() {
         val sum = summarize(listOf(e("2026-09-29", "Going out", 175.0), e("2026-09-30", "Going out", 100.0), e("2026-09-30", "Breakfast", 50.0)))
@@ -47,7 +45,7 @@ class CalcTest {
         assertEquals("UNPLANNED", sum.categories.first { it.name == "Other" }.status)
     }
 
-    @Test fun incomeAndLeftAfterSpendingFollowTheMonth() {
+    @Test fun incomeAndSpendingFollowTheMonth() {
         val all = listOf(
             e("2026-09-10", "Breakfast", 200.0), e("2026-08-31", "Breakfast", 999.0),
             income("2026-09-01", 5000.0), income("2026-08-01", 4000.0), income("2026-09-30", 100.0),
@@ -55,55 +53,9 @@ class CalcTest {
         val sum = summarize(all)
         assertEquals(5100.0, sum.incomeReceived, 0.001)
         assertEquals(200.0, sum.total.actual, 0.001)            // August row ignored for this month's spending
-        assertEquals(4000.0 - 999.0, sum.carriedIn, 0.001)      // but August's leftover carries in
-        assertEquals(3001.0 + 5100.0 - 200.0, sum.left, 0.001)
         val a = summarize(all, month = aug)
         assertEquals(4000.0, a.incomeReceived, 0.001)
         assertEquals(999.0, a.total.actual, 0.001)
-        assertEquals(4000.0 - 999.0, a.left, 0.001)
-    }
-
-    @Test fun startingAtZeroDropsWhatWasLeftOver() {
-        val all = listOf(e("2026-08-10", "Breakfast", 1000.0), e("2026-09-05", "Breakfast", 200.0), income("2026-08-01", 5000.0), income("2026-09-01", 3000.0))
-        assertEquals(4000.0 + 3000.0 - 200.0, summarize(all).left, 0.001)
-        val reset = summarize(all, closings = listOf(close(aug, true)))
-        assertEquals(0.0, reset.carriedIn, 0.001)
-        assertEquals(3000.0 - 200.0, reset.left, 0.001)
-        assertEquals(6800.0, summarize(all, closings = listOf(close(aug, false))).left, 0.001)
-    }
-
-    @Test fun anOverspentMonthCarriesItsShortfallUnlessStartedAtZero() {
-        val all = listOf(e("2026-08-10", "Going out", 700.0), income("2026-08-01", 500.0, "Allowance"), income("2026-09-01", 500.0, "Allowance"))
-        assertEquals(500.0 - 700.0 + 500.0, summarize(all).left, 0.001)
-        assertEquals(500.0, summarize(all, closings = listOf(close(aug, true))).left, 0.001)
-    }
-
-    @Test fun aDecisionOnlyAffectsTheMonthAfterItAndTheOnesThatFollow() {
-        val all = listOf(income("2026-08-01", 1000.0), income("2026-09-01", 1000.0), income("2026-10-01", 1000.0))
-        assertEquals(3000.0, summarize(all, month = oct).left, 0.001)
-        assertEquals(2000.0, summarize(all, month = oct, closings = listOf(close(aug, true))).left, 0.001)
-        assertEquals(1000.0, summarize(all, month = oct, closings = listOf(close(sep, true))).left, 0.001)
-        assertEquals(1000.0, summarize(all, month = aug, closings = listOf(close(aug, true))).left, 0.001)
-    }
-
-    @Test fun theEarliestUnclosedMonthWithMoneyInItIsAsked() {
-        val all = listOf(e("2026-08-10", "Breakfast", 100.0), income("2026-08-01", 1000.0), income("2026-09-01", 500.0))
-        val first = Calc.pendingClose(all, emptyList(), oct)!!
-        assertEquals(aug, first.month)
-        assertEquals(900.0, first.balance, 0.001)
-        val second = Calc.pendingClose(all, listOf(close(aug, false)), oct)!!
-        assertEquals(sep, second.month)
-        assertEquals(1400.0, second.balance, 0.001)
-        assertEquals(500.0, Calc.pendingClose(all, listOf(close(aug, true)), oct)!!.balance, 0.001)
-        assertNull(Calc.pendingClose(all, listOf(close(aug, false), close(sep, false)), oct))
-        assertNull(Calc.pendingClose(all, emptyList(), sep.minusMonths(1)))
-    }
-
-    @Test fun monthsWithNothingInThemAreNotAsked() {
-        val p = Calc.pendingClose(listOf(income("2026-06-01", 1000.0)), listOf(close(YearMonth.of(2026, 6), false)), oct)
-        assertNull(p)   // July to September are empty; June was decided
-        val zero = listOf(e("2026-06-05", "Breakfast", 1000.0), income("2026-06-01", 1000.0))
-        assertNull(Calc.pendingClose(zero, emptyList(), YearMonth.of(2026, 7)))
     }
 
     @Test fun plansDriveStatusAndTotals() {
@@ -119,14 +71,6 @@ class CalcTest {
     @Test fun planCanBeSetForACustomCategory() {
         val sum = summarize(emptyList(), listOf(CustomCategory("Books", 0.0)), plans = mapOf("Books" to 250.0))
         assertEquals(250.0, sum.categories.first { it.name == "Books" }.planned, 0.001)
-    }
-
-    @Test fun closingsAreReadFromTheStoredRows() {
-        val rows = listOf(MonthClosing("2026-08", reset = true, invested = 10.0, splurged = 5.0), MonthClosing("junk", false, 0.0, 0.0))
-        val c = Calc.closings(rows)
-        assertEquals(1, c.size)
-        assertEquals(aug, c[0].month)
-        assertTrue(c[0].reset)
     }
 
     @Test fun customCategoriesAreIncludedOnceEvenIfTheNameRepeats() {
@@ -207,32 +151,96 @@ class CalcTest {
         assertEquals(listOf("Salary"), inc.map { it.description })
     }
 
-    private fun forecast(entries: List<Entry>, today: LocalDate = oct10, closings: List<Closing> = emptyList()) =
-        Calc.forecast(entries, emptyList(), today, plans, closings)
+    private val qnbFrom = listOf(AccountSetting(Accounts.QNB, 1000.0, "2026-09-01"))
 
-    @Test fun safeDailyAmountSpreadsWhatIsLeftOverTheDaysLeft() {
+    private fun forecast(entries: List<Entry>, today: LocalDate = oct10, accounts: List<AccountSetting> = emptyList()) =
+        Calc.forecast(entries, emptyList(), today, plans, accounts = accounts)
+
+    @Test fun safeDailyAmountSpreadsTheAccountTotalOverTheDaysLeft() {
         // Oct has 31 days; on the 10th there are 22 days left including today
-        val f = forecast(listOf(income("2026-10-01", 3000.0), e("2026-10-05", "Breakfast", 600.0)))
+        val f = forecast(
+            listOf(on(Accounts.QNB, "2026-10-01", Calc.INCOME, 3000.0), on(Accounts.QNB, "2026-10-05", "Breakfast", 600.0)),
+            accounts = listOf(AccountSetting(Accounts.QNB, 500.0, "2026-10-01")),
+        )
         assertEquals(22, f.daysLeft)
         assertEquals(5600.0 - 600.0, f.remainingPlan, 0.001)         // the plan still has this much unused
-        assertEquals(3000.0 - 600.0, f.leftToSpend, 0.001)           // but you can only spend what you've received
-        assertEquals((3000.0 - 600.0) / 22, f.safePerDay, 0.001)
+        assertEquals(500.0 + 3000.0 - 600.0, f.leftToSpend, 0.001)   // but you can only spend what the accounts hold
+        assertEquals((500.0 + 3000.0 - 600.0) / 22, f.safePerDay, 0.001)
     }
 
-    @Test fun carriedMoneyCountsTowardTheDailyAllowance() {
-        val all = listOf(income("2026-09-01", 1000.0), e("2026-09-10", "Breakfast", 100.0))
-        val f = forecast(all)
-        assertEquals(900.0, f.leftToSpend, 0.001)
-        assertEquals(900.0 / 22, f.safePerDay, 0.001)
-        val g = forecast(all, closings = listOf(Closing(sep, reset = true)))
-        assertEquals(0.0, g.leftToSpend, 0.001)
-        assertEquals(0.0, g.safePerDay, 0.0)
+    @Test fun leftToSpendIsTheSumOfTheFourAccountBalances() {
+        val settings = listOf(
+            AccountSetting(Accounts.QNB, 10000.0, "2026-11-01"), AccountSetting(Accounts.HSBC, 250.5, "2026-11-01"),
+            AccountSetting(Accounts.CASH, 100.0, "2026-11-10"),
+        )
+        val all = listOf(
+            on(Accounts.QNB, "2026-11-01", Calc.INCOME, 15000.0), transfer("2026-11-02", 3000.0), transfer("2026-11-12", 2000.0, Accounts.QNB, Accounts.CASH),
+            on(Accounts.CASH, "2026-11-12", "Breakfast", 150.0), on(Accounts.TELDA, "2026-11-20", "Going out", 300.0),
+            on(Accounts.QNB, "2026-10-31", Calc.INCOME, 99999.0),   // before QNB's opening day
+            on(null, "2026-11-15", "Going out", 777.0),             // no account: counts nowhere
+        )
+        val day = LocalDate.of(2026, 11, 25)
+        val total = Calc.totalBalance(all, settings, day)
+        assertEquals(Calc.balances(all, settings, day).sumOf { it.balance }, total, 0.0)
+        assertEquals(10000.0 + 15000 - 3000 - 2000 + 250.5 + 3000 + 100 + 2000 - 150 - 300, total, 0.001)
+        // a money move between your own accounts never changes the total
+        assertEquals(total, Calc.totalBalance(all + transfer("2026-11-21", 400.0, Accounts.HSBC, Accounts.TELDA), settings, day), 0.001)
+        // the forecast and the daily allowance read the same number
+        val f = Calc.forecast(all, emptyList(), day, plans, accounts = settings)
+        assertEquals(total, f.leftToSpend, 0.0)
+        assertEquals(total / 6, f.safePerDay, 0.001)
     }
 
-    @Test fun anOverspentMonthHasNothingSafeToSpend() {
-        val f = forecast(listOf(e("2026-10-02", "Other", 9000.0)))
+    @Test fun nothingCarriesOverBetweenMonths() {
+        // the same account total whichever month the spending was in, and no month-end decision exists to change it
+        val all = listOf(on(Accounts.QNB, "2026-09-10", "Going out", 100.0), on(Accounts.QNB, "2026-10-02", "Going out", 100.0))
+        val f = forecast(all, accounts = qnbFrom)
+        assertEquals(800.0, f.leftToSpend, 0.001)
+        assertEquals(800.0 / 22, f.safePerDay, 0.001)
+        assertEquals(100.0, summarize(all, month = oct).total.actual, 0.001)   // spending stays monthly
+    }
+
+    @Test fun anOverdrawnTotalHasNothingSafeToSpend() {
+        val f = forecast(listOf(on(Accounts.CASH, "2026-10-02", "Other", 9000.0)))
+        assertEquals(-9000.0, f.leftToSpend, 0.001)
         assertEquals(0.0, f.safePerDay, 0.0)
         assertEquals(0.0, f.remainingPlan, 0.0)
+    }
+
+    @Test fun totalAsOfCountsOnlyEntriesUpToThatDayAndOpeningDaysReached() {
+        val settings = listOf(AccountSetting(Accounts.QNB, 1000.0, "2026-09-05"), AccountSetting(Accounts.CASH, 200.0, "2026-10-01"))
+        val all = listOf(
+            on(Accounts.QNB, "2026-09-01", "Going out", 50.0),     // before QNB's opening day: ignored
+            on(Accounts.QNB, "2026-09-20", "Going out", 100.0),
+            on(Accounts.QNB, "2026-10-15", Calc.INCOME, 500.0),
+            on(Accounts.CASH, "2026-10-20", "Breakfast", 30.0),
+            on(Accounts.CASH, "2026-11-02", "Breakfast", 70.0),
+        )
+        assertEquals(900.0, Calc.totalAsOf(all, settings, LocalDate.of(2026, 9, 30))!!, 0.001)    // Cash not open yet
+        assertEquals(900.0 + 200 + 500 - 30, Calc.totalAsOf(all, settings, LocalDate.of(2026, 10, 31))!!, 0.001)
+        assertEquals(900.0 + 500 + 200 - 30 - 70, Calc.totalAsOf(all, settings, LocalDate.of(2026, 11, 30))!!, 0.001)
+        assertEquals(Calc.totalBalance(all, settings, LocalDate.of(2026, 11, 30)), Calc.totalAsOf(all, settings, LocalDate.of(2026, 11, 30))!!, 0.0)
+        assertNull(Calc.totalAsOf(all, settings, LocalDate.of(2026, 9, 4)))        // before the earliest opening day
+    }
+
+    @Test fun historyShowsTheAccountTotalAtEachMonthEnd() {
+        val settings = listOf(AccountSetting(Accounts.QNB, 1000.0, "2026-09-01"))
+        val all = listOf(on(Accounts.QNB, "2026-09-10", "Breakfast", 300.0), on(Accounts.QNB, "2026-10-02", "Going out", 50.0))
+        val h = Calc.history(all, emptyList(), oct, count = 3, plans = plans, accounts = settings)
+        assertEquals(listOf(aug, sep, oct), h.map { it.month })
+        assertNull(h[0].left)                       // August ended before the earliest opening day
+        assertEquals(700.0, h[1].left!!, 0.001)
+        assertEquals(650.0, h[2].left!!, 0.001)
+        val bounds = MonthBounds().withStart(oct, LocalDate.of(2026, 9, 25))!!   // October starts early, so September ends on the 24th
+        val early = Calc.history(all, emptyList(), oct, count = 2, plans = plans, bounds = bounds, accounts = settings)
+        assertEquals(700.0, early[0].left!!, 0.001)
+    }
+
+    @Test fun hasOpeningBalancesOnlyOnceOneIsSet() {
+        val none = Calc.balances(listOf(on(Accounts.CASH, "2026-10-02", "Other", 21.0)), emptyList(), oct10)
+        assertEquals(false, Calc.hasOpeningBalances(none))
+        val some = Calc.balances(emptyList(), listOf(AccountSetting(Accounts.QNB, 5.0, "2026-10-01")), oct10)
+        assertEquals(true, Calc.hasOpeningBalances(some))
     }
 
     @Test fun aSubscriptionPaidEarlyIsNotProjectedAsADailyHabit() {
@@ -279,12 +287,9 @@ class CalcTest {
         val without = summarize(base)
         assertEquals(without.total.actual, with.total.actual, 0.001)
         assertEquals(without.incomeReceived, with.incomeReceived, 0.001)
-        assertEquals(without.left, with.left, 0.001)
-        assertEquals(without.carriedIn, with.carriedIn, 0.001)
         assertEquals(without.categories.map { it.status }, with.categories.map { it.status })
         // a transfer is not an orphan that lands in Other
         assertEquals(0.0, with.categories.first { it.name == "Other" }.actual, 0.001)
-        assertNull("a month with only a transfer needs no decision", Calc.pendingClose(all, emptyList(), sep))
     }
 
     @Test fun transfersStayOutOfForecastTemplatesAndHistory() {

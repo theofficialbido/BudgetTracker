@@ -69,13 +69,16 @@ class BudgetSnapshotTest {
     @Test fun summaryIsWhatHomeShows() {
         val s = snap().getJSONObject("summary")
         val entries = Calc.entries(expenses)
-        val home = Calc.summarize(entries, custom, YearMonth.of(2026, 11), Calc.planMap(plans), Calc.closings(closings))
-        val f = Calc.forecast(entries, custom, today, Calc.planMap(plans), Calc.closings(closings))
+        val home = Calc.summarize(entries, custom, YearMonth.of(2026, 11), Calc.planMap(plans))
+        val f = Calc.forecast(entries, custom, today, Calc.planMap(plans), accounts = accounts)
         assertEquals("2026-11", s.getString("month"))
         assertEquals("2026-11-01", s.getString("monthStart"))
         assertEquals("2026-11-30", s.getString("monthEnd"))
-        assertEquals(home.left, s.getDouble("leftToSpend"), 0.001)
-        assertEquals(home.carriedIn, s.getDouble("carriedIn"), 0.001)
+        // left to spend is the total of the four account balances, with nothing carried in
+        assertEquals(Calc.totalBalance(entries, accounts, today), s.getDouble("leftToSpend"), 0.001)
+        assertEquals(22000.0 + 3000 - 320 - 80, s.getDouble("leftToSpend"), 0.001)
+        assertEquals(f.leftToSpend, s.getDouble("leftToSpend"), 0.0)
+        assertEquals(0.0, s.getDouble("carriedIn"), 0.0)
         assertEquals(15000.0, s.getDouble("received"), 0.001)          // the transfer is not income
         assertEquals(400.0, s.getDouble("spent"), 0.001)               // nor spending
         assertEquals(home.total.planned, s.getDouble("planned"), 0.001)

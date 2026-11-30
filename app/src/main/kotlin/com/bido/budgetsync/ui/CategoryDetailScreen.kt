@@ -73,11 +73,10 @@ fun CategoryDetailScreen(
     val isIncome = category.equals(Calc.INCOME, ignoreCase = true)
 
     val plans by vm.plans.collectAsState()
-    val closings by vm.closings.collectAsState()
     var changingPlan by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf(false) }
-    val summary = remember(allEntries, custom, month, plans, closings, bounds) {
-        Calc.summarize(allEntries, custom, month, plans, closings, bounds)
+    val summary = remember(allEntries, custom, month, plans, bounds) {
+        Calc.summarize(allEntries, custom, month, plans, bounds)
     }
     val line = summary.categories.firstOrNull { it.name.equals(category, ignoreCase = true) }
     val items = remember(allEntries, category, month, bounds) {

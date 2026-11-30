@@ -66,7 +66,7 @@ class AssistantProvider : ContentProvider() {
         "listCategories" -> AssistantApi.categoriesJson(summary(currentMonth()), emojis()).toString()
         "monthSummary" -> {
             val month = AssistantApi.parseMonth(extras?.getString("month"), currentMonth()) ?: throw ApiError("month must be yyyy-MM")
-            AssistantApi.monthSummaryJson(summary(month), emojis()).toString()
+            AssistantApi.monthSummaryJson(summary(month), emojis(), leftToSpend()).toString()
         }
         "recentExpenses" -> AssistantApi.recentJson(db.expenseDao().allNow(), AssistantApi.parseCount(extras?.get("n"))).toString()
         "addExpense" -> addExpense(extras)
@@ -101,8 +101,11 @@ class AssistantProvider : ContentProvider() {
 
     private suspend fun summary(month: YearMonth): MonthSummary = Calc.summarize(
         Calc.entries(db.expenseDao().allNow()), db.customCategoryDao().allNow(), month,
-        Calc.planMap(db.planDao().allNow()), Calc.closings(db.monthClosingDao().allNow()), Prefs(context!!).monthBounds,
+        Calc.planMap(db.planDao().allNow()), Prefs(context!!).monthBounds,
     )
+
+    /** Left to spend: the total of the four accounts, the same figure as Home. */
+    private suspend fun leftToSpend(): Double = Calc.totalBalance(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now())
 
     private suspend fun emojis() = Calc.emojiMap(db.customCategoryDao().allNow())
 

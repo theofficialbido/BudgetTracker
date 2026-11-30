@@ -42,19 +42,9 @@ data class MonthSummary(
     val categories: List<CategorySummary>,
     val total: CategorySummary,
     val incomeReceived: Double,
-    /** What carried in from earlier months (a running balance), unless a month end was closed with "start at 0". */
-    val carriedIn: Double,
-    /** What is left to spend: carried in + income declared this month - spending declared this month. */
-    val left: Double,
 )
 
-/** What was decided when [month] ended: carry its leftover into the next month, or invest / treat yourself and start at 0. */
-data class Closing(val month: YearMonth, val reset: Boolean, val invested: Double = 0.0, val splurged: Double = 0.0)
-
-/** The earliest finished month that still needs a decision, and what it ended with (negative means overspent). */
-data class PendingClose(val month: YearMonth, val balance: Double)
-
-/** Works out the budget numbers on the phone from the entries, plans and month-end decisions stored here. */
+/** Works out the budget numbers on the phone from the entries, plans and account balances stored here. */
 object Calc {
     const val INCOME = "Income"
     /** The category of a move between your own accounts. It is left out of every budget figure. */
@@ -100,8 +90,28 @@ object Calc {
         it.account.equals(account, ignoreCase = true) || (it.isTransfer && it.toAccount.equals(account, ignoreCase = true))
     }
 
-    fun closings(local: List<MonthClosing>): List<Closing> = local.mapNotNull { c ->
-        runCatching { Closing(YearMonth.parse(c.month), c.reset, c.invested, c.splurged) }.getOrNull()
+    /**
+     * Left to spend: the four account balances added up, exactly as the Home tiles show them. It is not a monthly figure
+     * and nothing carries over; every consumer (Home, widget, daily allowance, forecast, assistant, BaseCamp) uses this.
+     */
+    fun totalBalance(entries: List<Entry>, settings: List<AccountSetting>, fallbackDay: LocalDate): Double =
+        balances(entries, settings, fallbackDay).sumOf { it.balance }
+
+    /** True once any account has an opening balance; until then the total is only what the entries moved. */
+    fun hasOpeningBalances(balances: List<AccountBalance>): Boolean = balances.any { it.openingBalance != 0.0 }
+
+    /**
+     * The total of the four accounts at the end of [asOf]: entries dated after it are ignored, and an account only counts
+     * once its opening day has come. Null when [asOf] is before the earliest opening day you set, since nothing is known
+     * yet (with no opening day set at all, the total is just what the entries moved, as on Home).
+     */
+    fun totalAsOf(entries: List<Entry>, settings: List<AccountSetting>, asOf: LocalDate): Double? {
+        val earliestEntry = entries.mapNotNull { it.date }.minOrNull() ?: asOf
+        val resolved = Accounts.settings(settings, minOf(asOf, earliestEntry))
+        val first = settings.mapNotNull { parse(it.openingDay) }.minOrNull() ?: earliestEntry
+        if (asOf.isBefore(first)) return null
+        return balances(entries.filter { it.date != null && !it.date.isAfter(asOf) }, resolved, asOf)
+            .filter { !it.openingDay.isAfter(asOf) }.sumOf { it.balance }
     }
 
     fun planMap(plans: List<PlanOverride>): Map<String, Double> = plans.associate { it.name to it.planned }
@@ -129,10 +139,10 @@ object Calc {
     fun emojiMap(custom: List<CustomCategory>): Map<String, String> =
         custom.filter { it.emoji.isNotEmpty() }.associate { it.name.lowercase() to it.emoji }
 
-    /** [plans] are the monthly plans per category. [closings] are the month-end decisions, which decide what carries into [month]. */
+    /** Monthly figures only: spending against [plans] per category, and the income received in [month]. */
     fun summarize(
         entries: List<Entry>, custom: List<CustomCategory>, month: YearMonth,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
+        plans: Map<String, Double> = emptyMap(), bounds: MonthBounds = MonthBounds.CALENDAR,
     ): MonthSummary {
         val watch = WATCH_AT
         val over = OVER_AT
@@ -161,48 +171,7 @@ object Calc {
         val totalStatus = status(totalPlanned, totalActual, watch, over)
         val total = CategorySummary("Total", totalPlanned, totalActual, ratio(totalActual, totalPlanned), totalStatus)
         val income = inMonth.filter { it.isIncome }.sumOf { it.amount }
-        val carried = openingFor(entries, closings, month, bounds)
-        return MonthSummary(month, lines, total, income, carried, carried + income - spending.sumOf { it.amount })
-    }
-
-    // ---- left to spend: a running balance with a decision at each month end ----------------------------------------
-
-    private fun received(entries: List<Entry>, m: YearMonth, b: MonthBounds) =
-        entries.filter { it.isIncome && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
-
-    private fun spent(entries: List<Entry>, m: YearMonth, b: MonthBounds) =
-        entries.filter { it.isSpending && it.date != null && b.monthOf(it.date) == m }.sumOf { it.amount }
-
-    private fun firstMonth(entries: List<Entry>, b: MonthBounds): YearMonth? = entries.filter { !it.isTransfer }.mapNotNull { it.date }.minOrNull()?.let { b.monthOf(it) }
-
-    /**
-     * What carries into [month] from everything before it. Each earlier month hands on what it ended with, unless it was
-     * closed with "start at 0" (or has no decision yet, which counts as carrying on until you decide).
-     */
-    fun openingFor(entries: List<Entry>, closings: List<Closing>, month: YearMonth, bounds: MonthBounds = MonthBounds.CALENDAR): Double {
-        var m = firstMonth(entries, bounds) ?: return 0.0
-        var opening = 0.0
-        while (m < month) {
-            val end = opening + received(entries, m, bounds) - spent(entries, m, bounds)
-            opening = if (closings.any { it.month == m && it.reset }) 0.0 else end
-            m = m.plusMonths(1)
-        }
-        return opening
-    }
-
-    /** The earliest month before [current] that had entries and has no decision yet, or null. */
-    fun pendingClose(entries: List<Entry>, closings: List<Closing>, current: YearMonth, bounds: MonthBounds = MonthBounds.CALENDAR): PendingClose? {
-        var m = firstMonth(entries, bounds) ?: return null
-        var opening = 0.0
-        while (m < current) {
-            val end = opening + received(entries, m, bounds) - spent(entries, m, bounds)
-            val closed = closings.any { it.month == m }
-            val busy = entries.any { !it.isTransfer && it.date != null && bounds.monthOf(it.date) == m }
-            if (!closed && busy && Math.abs(end) >= 0.5) return PendingClose(m, end)
-            opening = if (closings.any { it.month == m && it.reset }) 0.0 else end
-            m = m.plusMonths(1)
-        }
-        return null
+        return MonthSummary(month, lines, total, income)
     }
 
     // ---- templates: the entries you repeat -------------------------------------------------------------------------
@@ -243,8 +212,8 @@ object Calc {
     data class Forecast(
         val daysLeft: Int,                 // including today
         val remainingPlan: Double,         // planned spending not used yet this month
-        val leftToSpend: Double,           // the running balance: income declared minus spending declared
-        val safePerDay: Double,            // what is left to spend, spread over the days left (never below 0)
+        val leftToSpend: Double,           // the total of the four accounts (see totalBalance)
+        val safePerDay: Double,            // the account total, spread over the days left (never below 0)
         val projectedTotal: Double?,       // null until a few days of data exist
         val plannedTotal: Double,
         val atRisk: List<CategoryPace>,    // not over yet, but on pace to go over their plan
@@ -257,10 +226,11 @@ object Calc {
      */
     fun forecast(
         entries: List<Entry>, custom: List<CustomCategory>, today: LocalDate,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
+        plans: Map<String, Double> = emptyMap(), bounds: MonthBounds = MonthBounds.CALENDAR, accounts: List<AccountSetting> = emptyList(),
     ): Forecast {
         val month = bounds.monthOf(today)
-        val summary = summarize(entries, custom, month, plans, closings, bounds)
+        val summary = summarize(entries, custom, month, plans, bounds)
+        val left = totalBalance(entries, accounts, today)
         val elapsed = (today.toEpochDay() - bounds.start(month).toEpochDay()).toInt() + 1
         val daysAfterToday = (bounds.length(month) - elapsed).coerceAtLeast(0)
         val spending = entries.filter { it.isSpending && it.date != null && bounds.monthOf(it.date) == month && !it.date.isAfter(today) }
@@ -275,8 +245,8 @@ object Calc {
         return Forecast(
             daysLeft = daysAfterToday + 1,
             remainingPlan = remaining,
-            leftToSpend = summary.left,
-            safePerDay = summary.left.coerceAtLeast(0.0) / (daysAfterToday + 1),
+            leftToSpend = left,
+            safePerDay = left.coerceAtLeast(0.0) / (daysAfterToday + 1),
             projectedTotal = if (enough) paces.sumOf { it.projected } else null,
             plannedTotal = summary.total.planned,
             atRisk = if (!enough) emptyList() else paces
@@ -288,17 +258,20 @@ object Calc {
 
     // ---- history ---------------------------------------------------------------------------------------------------
 
-    data class MonthPoint(val month: YearMonth, val spent: Double, val income: Double, val planned: Double, val left: Double = 0.0)
+    data class MonthPoint(val month: YearMonth, val spent: Double, val income: Double, val planned: Double,
+        /** The total of the four accounts at the end of the month; null for months that end before the earliest opening day. */
+        val left: Double? = null,
+    )
 
-    /** The [count] months ending at [end], oldest first. */
+    /** The [count] months ending at [end], oldest first. Each month's [MonthPoint.left] is [totalAsOf] its last day. */
     fun history(
         entries: List<Entry>, custom: List<CustomCategory>, end: YearMonth, count: Int = 6,
-        plans: Map<String, Double> = emptyMap(), closings: List<Closing> = emptyList(), bounds: MonthBounds = MonthBounds.CALENDAR,
+        plans: Map<String, Double> = emptyMap(), bounds: MonthBounds = MonthBounds.CALENDAR, accounts: List<AccountSetting> = emptyList(),
     ): List<MonthPoint> =
         (count - 1 downTo 0).map { back ->
             val m = end.minusMonths(back.toLong())
-            val s = summarize(entries, custom, m, plans, closings, bounds)
-            MonthPoint(m, s.total.actual, s.incomeReceived, s.total.planned, s.left)
+            val s = summarize(entries, custom, m, plans, bounds)
+            MonthPoint(m, s.total.actual, s.incomeReceived, s.total.planned, totalAsOf(entries, accounts, bounds.end(m)))
         }
 
     /** Same rules as the Tracker's Status column. */

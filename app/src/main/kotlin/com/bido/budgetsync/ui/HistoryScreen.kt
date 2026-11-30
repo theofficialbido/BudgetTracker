@@ -70,10 +70,12 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val selected = YearMonth.parse(selectedText)
 
     val plans by vm.plans.collectAsState()
-    val closings by vm.closings.collectAsState()
-    val points = remember(entries, custom, now, plans, closings, bounds) { Calc.history(entries, custom, now, 6, plans, closings, bounds) }
-    val current = remember(entries, custom, selected, plans, closings, bounds) { Calc.summarize(entries, custom, selected, plans, closings, bounds) }
-    val previous = remember(entries, custom, selected, plans, closings, bounds) { Calc.summarize(entries, custom, selected.minusMonths(1), plans, closings, bounds) }
+    val accounts by vm.accountRows.collectAsState()
+    val points = remember(entries, custom, now, plans, bounds, accounts) { Calc.history(entries, custom, now, 6, plans, bounds, accounts) }
+    val current = remember(entries, custom, selected, plans, bounds) { Calc.summarize(entries, custom, selected, plans, bounds) }
+    val previous = remember(entries, custom, selected, plans, bounds) { Calc.summarize(entries, custom, selected.minusMonths(1), plans, bounds) }
+    // what the four accounts held at the end of the selected month, or null for a month before any opening day
+    val leftAtEnd = remember(entries, accounts, selected, bounds) { Calc.totalAsOf(entries, accounts, bounds.end(selected)) }
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }
     val prevName = shortMonth(selected.minusMonths(1))
@@ -99,7 +101,7 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                         Text(" EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
                     }
                     StatLine(
-                        listOf("${money(current.incomeReceived)} in", "${money(current.total.actual)} out", "${money(current.left)} left"),
+                        listOf("${money(current.incomeReceived)} in", "${money(current.total.actual)} out", "${leftAtEnd?.let { money(it) } ?: "—"} left"),
                         color = OnBannerMuted, modifier = Modifier.padding(top = Spacing.sm),
                     )
                     val diff = current.total.actual - previous.total.actual

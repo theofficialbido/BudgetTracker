@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.19
+
+### Changed
+- **Left to spend is now the total of your accounts.** The big number on Home is QNB + HSBC + Telda + Cash, exactly the four balances under it added together, instead of a running balance for the month. Under the number a small line says "From your 4 accounts"; until you set a starting balance it says "From your accounts · set starting balances", so a small negative number is not mistaken for a real total. The widget, the daily allowance ("About X a day"), the forecast, Jarvis (`monthSummary` now also returns `leftToSpend`) and the copy sent to BaseCamp all use the same total.
+- "0 in · 21 out · N days left", the spent against planned bar, the category statuses and the forecast of spending against plan are still per month and unchanged.
+- **History:** a month's "left" is now what your accounts held at the end of that month (opening balances count from their opening day). Months that end before your earliest opening day show "—".
+- `summary.carriedIn` in the BaseCamp copy is now always 0 (kept so older readers keep working), and `summary.leftToSpend` is the account total. See `docs/sync-contract-v2.md`.
+
+### Removed
+- **The month-end decision:** no more "carry it over" or "invest or treat yourself and start at 0" card on Home, and no more "Includes X carried over" or "Starts X in the red" line under the number. Decisions saved earlier are kept in the database but no longer change any figure.
+
 ## 1.18
 
 ### Added

@@ -127,7 +127,7 @@ fun HomeScreen(
     val forecast by vm.forecast.collectAsState()
     val bounds by vm.bounds.collectAsState()
     var editingMonth by remember { mutableStateOf(false) }
-    val pendingClose by vm.pendingClose.collectAsState()
+    val leftToSpend by vm.leftToSpend.collectAsState()
     val templates by vm.expenseTemplates.collectAsState()
     val allEntries by vm.entries.collectAsState()
     val pending by vm.pending.collectAsState()
@@ -204,14 +204,8 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = Spacing.fabClearance),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item(key = "summary") { BalanceBanner(summary, forecast, onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
                 item(key = "accounts") { AccountsRow(balances, onAccount, Side) }
-
-                pendingClose?.let { p ->
-                    item(key = "close") {
-                        MonthCloseCard(p, onDecide = { reset, invested, splurged -> vm.closeMonth(p.month, reset, invested, splurged) }, modifier = Side)
-                    }
-                }
 
                 if (pending.isNotEmpty()) {
                     item(key = "pending") {
@@ -378,11 +372,11 @@ fun DayHeader(label: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The banner: the month, one hero number (left to spend), a slim bar of spent against planned, and one quiet line
+ * The banner: the month, one hero number (left to spend: the total of the four accounts, with a quiet caption saying so), a slim bar of spent against planned, and one quiet line
  * with money in, money out and the days left.
  */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, onSettings: () -> Unit, onMonthDates: () -> Unit) {
+private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: Double, balancesSet: Boolean, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
         title = monthLabel(summary.month),
         actions = {
@@ -391,12 +385,12 @@ private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, onSett
         },
     ) {
         Text("Left to spend", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = Spacing.sm))
-        val animated by animateFloatAsState(summary.left.toFloat(), tween(700), label = "left")
+        val animated by animateFloatAsState(left.toFloat(), tween(700), label = "left")
         Row(verticalAlignment = Alignment.Bottom) {
             FitText(
                 money(animated.toDouble()),
                 style = MaterialTheme.typography.displaySmall,
-                color = if (summary.left < 0) onBannerStatus("OVER") else OnBanner,
+                color = if (left < 0) onBannerStatus("OVER") else OnBanner,
                 minFontSize = MaterialTheme.typography.titleLarge.fontSize,
                 modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
@@ -405,11 +399,10 @@ private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, onSett
                 maxLines = 1, modifier = Modifier.alignByBaseline(),
             )
         }
-        when {
-            summary.carriedIn > 0.5 -> "Includes ${money(summary.carriedIn)} carried over"
-            summary.carriedIn < -0.5 -> "Starts ${money(-summary.carriedIn)} in the red"
-            else -> null
-        }?.let { Text(it, color = OnBannerMuted, style = MaterialTheme.typography.bodySmall) }
+        Text(
+            if (balancesSet) "From your 4 accounts" else "From your accounts · set starting balances",
+            color = OnBannerMuted, style = MaterialTheme.typography.bodySmall,
+        )
 
         val planned = summary.total.planned
         val spent = summary.total.actual
@@ -434,7 +427,7 @@ private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, onSett
         )
         if (planned <= 0) {
             Text(
-                "Set a plan in each category below. Left to spend only needs the income and spending you enter here.",
+                "Set a plan in each category below to see spent against planned.",
                 color = OnBannerMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Spacing.sm),
             )
         }
@@ -686,7 +679,7 @@ private fun AccountsRow(balances: List<AccountBalance>, onAccount: (String) -> U
                 AccountTile(b.name, b.balance, Modifier.weight(1f), onClick = { onAccount(b.name) })
             }
         }
-        val neverSet = balances.isNotEmpty() && balances.all { it.balance == 0.0 && it.openingBalance == 0.0 }
+        val neverSet = balances.isNotEmpty() && !Calc.hasOpeningBalances(balances)
         if (neverSet) {
             Row(
                 Modifier

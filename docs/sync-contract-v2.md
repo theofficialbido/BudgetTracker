@@ -53,7 +53,7 @@ All money is EGP as a JSON number. Days are ISO `yyyy-MM-dd` strings (phone's lo
     "monthStart": "2026-11-01",
     "monthEnd": "2026-11-30",
     "leftToSpend": 2450,
-    "carriedIn": 300,
+    "carriedIn": 0,
     "received": 15000,
     "spent": 12850,
     "planned": 14000,
@@ -86,6 +86,9 @@ All money is EGP as a JSON number. Days are ISO `yyyy-MM-dd` strings (phone's lo
   - QNB is the hub (`hub: true`).
   - `balance` is the phone's own figure: `openingBalance` plus everything dated on or after `openingDay` that moved money in or out of that account.
   - Consumers must show this `balance` as given and never recompute it.
+- `summary.leftToSpend` (from app 1.19) is the total of the four `accounts` balances, not a monthly running balance. It can be negative, and it is only meaningful once opening balances are set (all `openingBalance` 0 means it is just what the entries moved). `received`, `spent`, `planned`, the categories and the forecast stay monthly.
+- `summary.carriedIn` is deprecated and always 0 from 1.19 (nothing carries over any more). The field stays so older readers keep working. Do not use it.
+- `closings` lists month-end decisions saved by older versions. They no longer affect any figure; treat them as history only.
 - `summary` carries the phone's own numbers, so every reader quotes exactly what the app shows. `projectedSpend` is `null` during the first days of a month (the phone forecasts from day 5); readers must say "not available yet", never treat it as 0.
 - `status` is one of `OK`, `WATCH` (≥ 80% of plan), `OVER` (≥ 100%) or `UNPLANNED`.
 - Unknown fields must be ignored by readers, so the format can grow without raising `version`.

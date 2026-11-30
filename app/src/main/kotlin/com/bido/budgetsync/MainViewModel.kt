@@ -15,15 +15,12 @@ import com.bido.budgetsync.data.AppDatabase
 import com.bido.budgetsync.data.BaseCampSync
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategoryEmoji
-import com.bido.budgetsync.data.Closing
 import com.bido.budgetsync.data.CustomCategory
 import com.bido.budgetsync.data.Entry
 import com.bido.budgetsync.data.Expense
 import com.bido.budgetsync.data.LegacyImport
 import com.bido.budgetsync.data.MonthBounds
-import com.bido.budgetsync.data.MonthClosing
 import com.bido.budgetsync.data.MonthSummary
-import com.bido.budgetsync.data.PendingClose
 import com.bido.budgetsync.data.PlanOverride
 import com.bido.budgetsync.data.PendingSms
 import com.bido.budgetsync.data.ReviewConfirm
@@ -92,6 +89,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val customCategories: StateFlow<List<CustomCategory>> = db.customCategoryDao().all()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** The stored account rows as they are (no row for an account never set), which is what [Calc.balances] and [Calc.totalAsOf] expect. */
+    val accountRows: StateFlow<List<AccountSetting>> = db.accountDao().all()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     /** Every dated entry, stored on the phone. */
     val entries: StateFlow<List<Entry>> = db.expenseDao().all().map { Calc.entries(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -120,22 +121,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Plans set in the app, and what was decided at each month end. */
     val plans: StateFlow<Map<String, Double>> = db.planDao().all().map { Calc.planMap(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-    val closings: StateFlow<List<Closing>> = db.monthClosingDao().all().map { Calc.closings(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    private val bookkeeping = combine(plans, closings, _bounds) { p, c, b -> Triple(p, c, b) }
+    private val bookkeeping = combine(plans, _bounds) { p, b -> p to b }
 
-    /** Totals for the current month: income minus spending, plus what carried in. */
+    /** Monthly totals for the current month: income received, spending against the plans. (Left to spend is [leftToSpend].) */
     val summary: StateFlow<MonthSummary> = combine(entries, customCategories, currentMonth, bookkeeping, _categoryOrder) { e, c, m, b, o ->
-        Calc.summarize(e, c, m, b.first, b.second, b.third).let { s ->
+        Calc.summarize(e, c, m, b.first, b.second).let { s ->
             // Home lists the category cards in the user's order; totals do not depend on it.
             val rank = Calc.ordered(s.categories.map { it.name }, o).withIndex().associate { it.value.lowercase() to it.index }
             s.copy(categories = s.categories.sortedBy { rank[it.name.lowercase()] ?: Int.MAX_VALUE })
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Calc.summarize(emptyList(), emptyList(), YearMonth.now()))
-
-    /** The earliest finished month still waiting for "carry it over" or "start at 0", if any. */
-    val pendingClose: StateFlow<PendingClose?> = combine(entries, closings, currentMonth, _bounds) { e, c, m, b -> Calc.pendingClose(e, c, m, b) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _autoDiscover = MutableStateFlow(prefs.autoDiscover)
     val autoDiscover = _autoDiscover.asStateFlow()
@@ -229,8 +224,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val incomeTemplates: StateFlow<List<Calc.Template>> = entries.map { Calc.templates(it, LocalDate.now(), income = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, currentMonth, bookkeeping) { e, c, _, b ->
-        Calc.forecast(e, c, LocalDate.now(), b.first, b.second, b.third)
+    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, currentMonth, bookkeeping, accountRows) { e, c, _, b, a ->
+        Calc.forecast(e, c, LocalDate.now(), b.first, b.second, a)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(emptyList(), emptyList(), LocalDate.now()))
 
     // ---- moving where a month starts and ends ------------------------------------------------------------------
@@ -270,14 +265,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun monthName(m: YearMonth) = m.month.name.lowercase().replaceFirstChar { it.uppercase() }
-
-    /** Records what you chose at a month end. [reset] true means "invest or treat myself, and start the next month at 0". */
-    fun closeMonth(month: YearMonth, reset: Boolean, invested: Double = 0.0, splurged: Double = 0.0) {
-        viewModelScope.launch {
-            db.monthClosingDao().upsert(MonthClosing(month.toString(), reset, invested.coerceAtLeast(0.0), splurged.coerceAtLeast(0.0)))
-            say(if (reset) "${monthName(month)} closed. Starting the new month at 0" else "Carrying it over")
-        }
-    }
 
     /** Sets the monthly plan for one category. */
     fun setPlan(category: String, planned: Double) {
@@ -393,8 +380,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Accounts.settings(emptyList(), LocalDate.now()))
 
     /** The four balances, as on Home. */
-    val balances: StateFlow<List<AccountBalance>> = combine(entries, db.accountDao().all()) { e, a -> Calc.balances(e, a, LocalDate.now()) }
+    val balances: StateFlow<List<AccountBalance>> = combine(entries, accountRows) { e, a -> Calc.balances(e, a, LocalDate.now()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.balances(emptyList(), emptyList(), LocalDate.now()))
+
+    /** Left to spend: the sum of the four [balances] ([Calc.totalBalance]). */
+    val leftToSpend: StateFlow<Double> = combine(entries, accountRows) { e, a -> Calc.totalBalance(e, a, LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     private val _accountLooks = MutableStateFlow(Accounts.ALL.associateWith { prefs.accountLook(it) })
 

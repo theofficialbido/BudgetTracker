@@ -76,13 +76,17 @@ object AssistantApi {
     private fun categoryObj(name: String, emojis: Map<String, String>, planned: Double, income: Boolean) = JSONObject()
         .put("name", name).put("emoji", emojis[name.lowercase()] ?: "").put("planned", planned).put("isIncome", income)
 
-    /** Numbers are the ones the Home screen shows: spent and planned are the totals, remaining is plan minus spent. */
-    fun monthSummaryJson(summary: MonthSummary, emojis: Map<String, String>): JSONObject = JSONObject()
+    /**
+     * Numbers are the ones the Home screen shows: spent and planned are the month's totals, remaining is plan minus spent
+     * (a plan figure, per category too). [leftToSpend] is not monthly: it is the total of the four accounts right now.
+     */
+    fun monthSummaryJson(summary: MonthSummary, emojis: Map<String, String>, leftToSpend: Double): JSONObject = JSONObject()
         .put("month", summary.month.toString())
         .put("income", summary.incomeReceived)
         .put("spent", summary.total.actual)
         .put("planned", summary.total.planned)
         .put("remaining", summary.total.planned - summary.total.actual)
+        .put("leftToSpend", leftToSpend)
         .put("categories", JSONArray().apply {
             summary.categories.forEach {
                 put(

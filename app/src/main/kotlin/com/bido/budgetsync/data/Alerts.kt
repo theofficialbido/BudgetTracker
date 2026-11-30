@@ -120,7 +120,7 @@ object Alerts {
         val month = bounds.monthOf(now.toLocalDate())
         val summary = Calc.summarize(
             entries, db.customCategoryDao().allNow(), month,
-            Calc.planMap(db.planDao().allNow()), Calc.closings(db.monthClosingDao().allNow()), bounds,
+            Calc.planMap(db.planDao().allNow()), bounds,
         )
 
         if (prefs.alertsCategory || !notify) {

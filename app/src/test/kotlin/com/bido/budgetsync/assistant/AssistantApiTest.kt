@@ -56,12 +56,13 @@ class AssistantApiTest {
         )
         val s = Calc.summarize(entries, custom, YearMonth.of(2026, 11), mapOf("Breakfast" to 100.0))
         val emojis = Calc.emojiMap(custom)
-        val j = AssistantApi.monthSummaryJson(s, emojis)
+        val j = AssistantApi.monthSummaryJson(s, emojis, 4321.5)
         assertEquals("2026-11", j.getString("month"))
         assertEquals(1000.0, j.getDouble("income"), 0.0)
         assertEquals(20.0, j.getDouble("spent"), 0.0)
         assertEquals(150.0, j.getDouble("planned"), 0.0)
-        assertEquals(130.0, j.getDouble("remaining"), 0.0)
+        assertEquals(130.0, j.getDouble("remaining"), 0.0)   // plan minus spent, not the account total
+        assertEquals(4321.5, j.getDouble("leftToSpend"), 0.0)  // the total of the four accounts
         val arr = j.getJSONArray("categories")
         val gym = (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getString("name") == "Gym" }
         assertEquals("🏋", gym.getString("emoji"))

@@ -37,11 +37,10 @@ object BudgetSnapshot {
     ): JSONObject {
         val entries = Calc.entries(expenses)
         val planMap = Calc.planMap(plans)
-        val closed = Calc.closings(closings)
         val emojis = Calc.emojiMap(custom)
         val month = bounds.monthOf(today)
-        val summary = Calc.summarize(entries, custom, month, planMap, closed, bounds)
-        val forecast = Calc.forecast(entries, custom, today, planMap, closed, bounds)
+        val summary = Calc.summarize(entries, custom, month, planMap, bounds)
+        val forecast = Calc.forecast(entries, custom, today, planMap, bounds, accounts)
 
         val accountsJson = JSONArray()
         Calc.balances(entries, accounts, today).forEach { a ->
@@ -78,8 +77,8 @@ object BudgetSnapshot {
             .put("month", month.toString())
             .put("monthStart", bounds.start(month).toString())
             .put("monthEnd", bounds.end(month).toString())
-            .put("leftToSpend", m(summary.left))
-            .put("carriedIn", m(summary.carriedIn))
+            .put("leftToSpend", m(forecast.leftToSpend)) // the total of the four accounts
+            .put("carriedIn", 0) // deprecated: there is no carry over any more
             .put("received", m(summary.incomeReceived))
             .put("spent", m(summary.total.actual))
             .put("planned", m(summary.total.planned))
