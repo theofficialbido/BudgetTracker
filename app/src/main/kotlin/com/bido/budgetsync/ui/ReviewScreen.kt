@@ -316,7 +316,7 @@ private fun BulkBar(
                 }
             }
             Text(
-                "Swipe a card right to confirm, left to dismiss. Press and hold to select several.",
+                "Swipe a card left to confirm, right to dismiss. Press and hold to select several.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -392,8 +392,9 @@ private fun ReviewItem(
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
-                SwipeToDismissBoxValue.StartToEnd -> onConfirmNow()
-                SwipeToDismissBoxValue.EndToStart -> { onDismissNow(); true }
+                // swipe left confirms, swipe right dismisses (the user's choice)
+                SwipeToDismissBoxValue.EndToStart -> onConfirmNow()
+                SwipeToDismissBoxValue.StartToEnd -> { onDismissNow(); true }
                 else -> false
             }
         },
@@ -412,14 +413,14 @@ private fun ReviewItem(
     SwipeToDismissBox(
         state = state,
         modifier = modifier,
-        enableDismissFromStartToEnd = swipeOn && !pairing,
-        enableDismissFromEndToStart = swipeOn,
+        enableDismissFromStartToEnd = swipeOn,
+        enableDismissFromEndToStart = swipeOn && !pairing,
         backgroundContent = {
             val dir = state.dismissDirection
-            if (dir == SwipeToDismissBoxValue.StartToEnd) {
-                SwipeBackground(incomeColor().copy(alpha = 0.28f), Icons.Default.Done, "Confirm", Alignment.CenterStart)
-            } else if (dir == SwipeToDismissBoxValue.EndToStart) {
-                SwipeBackground(MaterialTheme.colorScheme.errorContainer, Icons.Default.Delete, "Dismiss", Alignment.CenterEnd)
+            if (dir == SwipeToDismissBoxValue.EndToStart) {
+                SwipeBackground(incomeColor().copy(alpha = 0.28f), Icons.Default.Done, "Confirm", Alignment.CenterEnd)
+            } else if (dir == SwipeToDismissBoxValue.StartToEnd) {
+                SwipeBackground(MaterialTheme.colorScheme.errorContainer, Icons.Default.Delete, "Dismiss", Alignment.CenterStart)
             }
         },
     ) {
