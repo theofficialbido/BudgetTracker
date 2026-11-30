@@ -59,9 +59,13 @@ object SmsParser {
     private val debitEn = Regex("""\b(debited|paid|spent|withdrawn|withdrawal|charged)\b""", RegexOption.IGNORE_CASE)
     private val debitAr = listOf("خصم", "سحب", "دفع")
 
-    /** A transfer this account sent: "you sent", "transfer of EGP 500 to AHMED" (but not "to your account"). */
+    /**
+     * A transfer this account sent: "you sent", "transfer of EGP 500 to AHMED" (but not "to your account"), and QNB's
+     * wording that names no one: "IPN transfer sent with amount of EGP 50.00 from 3164".
+     */
     private val sentEn = Regex(
-        """\byou\s+(?:have\s+)?(?:sent|transferred)\b|\b(?:sent|transfer|transferred)\b[^\n]{0,40}?\bto\s+(?!your\b|you\b)""",
+        """\byou\s+(?:have\s+)?(?:sent|transferred)\b|\b(?:sent|transfer|transferred)\b[^\n]{0,40}?\bto\s+(?!your\b|you\b)""" +
+            """|\btransfer\s+sent\b""",
         RegexOption.IGNORE_CASE,
     )
     private val sentAr = Regex("""قمت\s+ب(?:تحويل|إرسال|ارسال)|(?:تحويل|إرسال|ارسال)[^\n]{0,40}?(?:إلى|الى)\s+(?!حساب)""")

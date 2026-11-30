@@ -108,6 +108,22 @@ class SmsParserTest {
         assertEquals(1250.75, incoming(body.replace("500.00", "1,250.75")).amount, 0.001)
     }
 
+    @Test fun myBanksIpnSentMessageIsSpending() {
+        // the exact wording of the bank's outgoing-transfer SMS: it names no one, only the card it left ("from 3164")
+        val body = "IPN transfer sent with amount of EGP 50.00 from 3164 on 30/11 at 01:33 AM. Ref# 690d988f. For more details call 16607."
+        for (income in listOf(true, false)) {
+            val v = SmsParser.analyze(body, includeIncoming = income)
+            assertEquals(SmsParser.Reason.SPENDING, v.reason)
+            val p = v.parsed!!
+            assertEquals(50.0, p.amount, 0.001)
+            assertFalse("money sent is never income", p.incoming)
+            assertTrue(p.ipn)
+            assertTrue(p.sent)
+            assertEquals("", p.merchant)
+        }
+        assertEquals(950.0, SmsParser.parse(body.replace("50.00", "950.00"))!!.amount, 0.001)
+    }
+
     @Test fun instapayReceived() {
         val p = incoming("You have received EGP 300 from Sara Ali via InstaPay. Ref 123456")
         assertEquals(300.0, p.amount, 0.001)

@@ -46,6 +46,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("smsIncome", true)
         set(v) = sp.edit().putBoolean("smsIncome", v).apply()
 
+    /**
+     * The parser version the inbox was last looked back over with. When the parser learns a new kind of message
+     * ([com.bido.budgetsync.sms.SmsInboxScanner.PARSER_VERSION] goes up), the last week is read again once.
+     */
+    var parserBackfillVersion: Int
+        get() = sp.getInt("parserBackfillVersion", 1)
+        set(v) = sp.edit().putInt("parserBackfillVersion", v).apply()
+
     /** The inbox has been looked back over for incoming money since income detection was switched on. */
     var incomeBackfilled: Boolean
         get() = sp.getBoolean("incomeBackfilled", false)

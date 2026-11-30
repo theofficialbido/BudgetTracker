@@ -11,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 object SmsInboxScanner {
+    /** Raised when the parser learns a new kind of message, so the last week of the inbox is read again once. 2: QNB "IPN transfer sent". */
+    const val PARSER_VERSION = 2
+
     private val inbox = Uri.parse("content://sms/inbox")
 
     fun hasPermission(context: Context) =
@@ -42,7 +45,7 @@ object SmsInboxScanner {
         val prefs = Prefs(context)
         if (!prefs.smsEnabled || prefs.senders.isEmpty() || !hasPermission(context)) return@withContext
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
-        val backfill = prefs.smsIncome && !prefs.incomeBackfilled
+        val backfill = (prefs.smsIncome && !prefs.incomeBackfilled) || prefs.parserBackfillVersion < PARSER_VERSION
         val since = when {
             prefs.lastScanMs == 0L -> weekAgo
             backfill -> minOf(weekAgo, prefs.lastScanMs)
@@ -58,7 +61,10 @@ object SmsInboxScanner {
             }
         }
         prefs.lastScanMs = now
-        if (backfill) prefs.incomeBackfilled = true
+        if (backfill) {
+            if (prefs.smsIncome) prefs.incomeBackfilled = true
+            prefs.parserBackfillVersion = PARSER_VERSION
+        }
     }
 
     /** Sender names found in the inbox, most active first, for the Settings picker. */
