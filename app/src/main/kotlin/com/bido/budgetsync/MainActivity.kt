@@ -8,7 +8,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
+import com.bido.budgetsync.ui.isDarkFor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,7 +44,25 @@ class MainActivity : ComponentActivity() {
         // Every screen starts with the green banner under the status bar, so keep the status bar icons light.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         takeOpenRequest(intent)
-        setContent { BudgetTheme { App(vm, openRequest, onHandled = { openRequest = null }) } }
+        setContent {
+            val theme by vm.theme.collectAsState()
+            val dark = isDarkFor(theme)
+            // The status bar always sits on the dark banner, so its icons stay light. The navigation bar sits on the
+            // screen's background, so its icons follow the chosen mode (not just the phone's), and so does the window
+            // behind everything (seen for a moment while a screen or dialog opens).
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(NAV_SCRIM_DARK)
+                    else SystemBarStyle.light(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK),
+                )
+            }
+            BudgetTheme(theme) {
+                val background = MaterialTheme.colorScheme.background.toArgb()
+                SideEffect { window.decorView.setBackgroundColor(background) }
+                App(vm, openRequest, onHandled = { openRequest = null })
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -61,6 +83,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN = "open"
+        // the scrims androidx.activity uses by default behind 3-button navigation
+        private const val NAV_SCRIM_LIGHT = 0xE6FFFFFF.toInt()
+        private const val NAV_SCRIM_DARK = 0x801B1B1B.toInt()
     }
 }
 

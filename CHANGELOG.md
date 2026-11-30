@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.18
+
+### Added
+- **Themes:** Settings, Appearance has a new section at the top.
+  - **Mode:** System, Light or Dark. Light or Dark wins over the phone's own setting everywhere in the app, including the navigation bar's icons.
+  - **Colour themes:** eight, shown as small preview cards (the banner's gradient, an accent dot and the name; the chosen one has a check mark): Emerald (the 1.17 look, unchanged and still the default), Ocean, Plum, Sunset, Graphite, Forest, Rose and Midnight (black surfaces in dark mode, for OLED screens). Each one colours the banner on every screen, buttons, selected chips, the + button and the History chart.
+  - **Custom:** choose an accent from 16 colours or any hue on a slider, and let the banner follow it or pick its two colours yourself. The rest of the theme is worked out from the accent, and colours are adjusted where needed so text stays readable.
+  - **Use my wallpaper colours** (Android 12 and later): the app takes its colours from the wallpaper, and the banner follows.
+  - Changes show at once and are kept. Income green, the OVER coral and the WATCH amber stay the same in every theme so they always mean the same thing, and every theme keeps body text and text on the banner at least 4.5:1.
+  - **The widget** uses the chosen theme's banner colours (a Custom theme uses the closest of the eight; wallpaper colours are not followed there).
+
+### Changed
+- **Settings reorganised** into short groups, in this order: Appearance, Accounts, Categories, Bank SMS and Telda, Reminders and alerts, Sync and updates, Data and privacy, About. Each row shows its current value under its name ("Dark · Ocean", "QNB EGYPT → QNB", "9pm"), and the whole row is the button or switch.
+  - The details you rarely need open in a sheet from a row with an arrow: **Senders and accounts** (tick senders, pick each one's account, Refresh), **Connection** (find BaseCamp automatically, address, code, Save and test connection), **Training log** (keep it, Export, Clear) and **Custom colours**. The reminder time is chosen in a small dialog.
+  - **Categories** points to Home, where categories are added, renamed and reordered; plans are set on each category's screen.
+  - **About** shows the version and build. The banner under "Settings" shows the theme and version.
+
+
 ## 1.17
 
 ### Changed
