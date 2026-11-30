@@ -65,6 +65,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveTheme(t: ThemeChoice, redrawWidget: Boolean = false) {
         _theme.value = t
         prefs.themeChoice = t
+        BaseCampSync.changed(getApplication())   // theme lives in Prefs, which Room's observer does not see
         if (redrawWidget) com.bido.budgetsync.widget.BudgetWidget.refresh(getApplication())
     }
 
@@ -394,6 +395,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAccountLook(account: String, look: AccountLook) {
         prefs.setAccountLook(account, look)
+        BaseCampSync.changed(getApplication())
         if (look.kind != com.bido.budgetsync.data.AccountLooks.KIND_PHOTO) {
             AccountPhotos.delete(getApplication(), account)   // a photo is only kept while it is the look
         }
@@ -441,6 +443,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val saved = Calc.ordered(categories.value, order)
         prefs.categoryOrder = saved
         _categoryOrder.value = saved
+        BaseCampSync.changed(getApplication())
     }
 
     /** Moves [name] [delta] places up (negative) or down in the category order. */
@@ -463,6 +466,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val renamedOrder = CategoryOrder.rename(Calc.ordered(shown, _categoryOrder.value), oldName, name)
             prefs.categoryOrder = renamedOrder
             _categoryOrder.value = renamedOrder
+            BaseCampSync.changed(getApplication())
         }
         viewModelScope.launch {
             db.withTransaction {

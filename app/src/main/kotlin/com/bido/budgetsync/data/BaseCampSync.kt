@@ -1,6 +1,13 @@
 package com.bido.budgetsync.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.util.Base64
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.toArgb
+import com.bido.budgetsync.ui.AccountImages
+import java.io.ByteArrayOutputStream
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -67,12 +74,59 @@ object BaseCampSync {
             val snapshot = BudgetSnapshot.build(
                 db.expenseDao().allNow(), db.customCategoryDao().allNow(), db.planDao().allNow(), db.monthClosingDao().allNow(),
                 db.accountDao().allNow(), prefs.monthBounds, LocalDate.now(), now, name, code,
+                looks = Accounts.ALL.associateWith { lookFor(context, prefs, it) },
+                categoryOrder = prefs.categoryOrder,
+                theme = BudgetSnapshot.themeOf(prefs.themeChoice, dynamicPrimary(context)),
             )
             client.sendBudget(snapshot.toString())
         }.isSuccess
         if (ok) prefs.lastSyncOkMs = now
         prefs.lastSyncTryMs = now
         ok
+    }
+
+    /** The wallpaper's primary colour, as ui/Theme.kt uses it for dynamic colour; null before Android 12. */
+    private fun dynamicPrimary(context: Context): Int? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            runCatching { dynamicLightColorScheme(context).primary.toArgb() }.getOrNull() else null
+
+    private const val LOOK_PX = 96
+    private const val MAX_IMAGE_BYTES = 20_000
+
+    /** What the app draws for [account] (its icon kind if the app is gone or the photo missing), plus the image for app/photo. */
+    private fun lookFor(context: Context, prefs: Prefs, account: String): BudgetSnapshot.LookOut {
+        val stored = prefs.accountLook(account)
+        val pm = context.packageManager
+        val installed = { pkg: String -> runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess }
+        val look = AccountLooks.effective(stored, installed, AccountPhotos.exists(context, account))
+        val bmp: Bitmap? = when (look.kind) {
+            AccountLooks.KIND_APP -> runCatching { AccountImages.drawableToBitmap(pm.getApplicationIcon(look.app), LOOK_PX) }.getOrNull()
+            AccountLooks.KIND_PHOTO -> AccountPhotos.load(context, account)?.let { Bitmap.createScaledBitmap(it, LOOK_PX, LOOK_PX, true) }
+            else -> null
+        }
+        val needsImage = look.kind == AccountLooks.KIND_APP || look.kind == AccountLooks.KIND_PHOTO
+        // no picture could be made: send the icon fallback, never an app/photo kind without an image
+        if (needsImage && bmp == null) return BudgetSnapshot.LookOut(look.copy(kind = AccountLooks.KIND_ICON))
+        return BudgetSnapshot.LookOut(look, bmp?.let { Base64.encodeToString(smallPng(it), Base64.NO_WRAP) })
+    }
+
+    /** A 96x96 PNG under about 20 KB: if the plain one is bigger, colours are rounded to fewer bits so it compresses better. */
+    private fun smallPng(src: Bitmap): ByteArray {
+        fun encode(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val first = encode(src)
+        if (first.size <= MAX_IMAGE_BYTES) return first
+        val px = IntArray(LOOK_PX * LOOK_PX)
+        src.getPixels(px, 0, LOOK_PX, 0, 0, LOOK_PX, LOOK_PX)
+        for (shift in intArrayOf(3, 4, 5)) {
+            val mask = (0xFF shl shift) and 0xFF
+            val q = IntArray(px.size) { i ->
+                val c = px[i]
+                (c and (0xFF shl 24)) or ((((c shr 16) and mask)) shl 16) or (((c shr 8) and mask) shl 8) or (c and mask)
+            }
+            val out = encode(Bitmap.createBitmap(q, LOOK_PX, LOOK_PX, Bitmap.Config.ARGB_8888))
+            if (out.size <= MAX_IMAGE_BYTES) return out
+        }
+        return first
     }
 
     /** "Last sent: today 14:32", "Not sent yet" or "Couldn't reach BaseCamp (last tried 14:32)". */

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20
+
+### Changed
+- BaseCamp now receives your account looks (icon, colour, emoji, app icon or photo), your category order and your theme, so it can mirror the app. Changing any of them sends a fresh copy. Still sync contract version 2 with all new fields optional; see `docs/sync-contract-v2.md`.
+
 ## 1.19
 
 ### Changed

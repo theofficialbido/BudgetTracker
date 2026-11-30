@@ -93,6 +93,27 @@ All money is EGP as a JSON number. Days are ISO `yyyy-MM-dd` strings (phone's lo
 - `status` is one of `OK`, `WATCH` (≥ 80% of plan), `OVER` (≥ 100%) or `UNPLANNED`.
 - Unknown fields must be ignored by readers, so the format can grow without raising `version`.
 
+## Additions for mirroring the app on BaseCamp (phone app 1.20+, still `version: 2`)
+
+All additive and optional: readers must treat each as absent when missing (older phones).
+
+```json
+{
+  "accounts": [
+    { "name": "QNB", "hub": true, "openingBalance": 6000, "openingDay": "2026-11-29", "balance": 5401,
+      "look": { "kind": "app", "icon": "account_balance", "color": "purple", "emoji": "",
+                "image": "<base64 PNG, square, 96x96, only for kind app|photo>" } }
+  ],
+  "categories": [ { "name": "Breakfast", "planned": 3200, "emoji": "", "order": 0, "colorIndex": 2 } ],
+  "theme": { "mode": "SYSTEM", "preset": "midnight", "accent": "#4F5BD5",
+             "bannerStart": "#24306E", "bannerEnd": "#0B1026", "dynamicColor": false }
+}
+```
+
+- `accounts[].look`: `kind` is `icon`, `emoji`, `app` or `photo`. `icon` and `color` are the stable ids from `AccountLooks` (icon ids such as `account_balance`, colour ids such as `purple`). `emoji` is set for `emoji`. `image` is set only for `app` or `photo`: the app icon or photo exactly as drawn on the phone, as a square 96×96 PNG in base64 (keep it under about 20 KB). A reader that can't use a kind falls back to `icon` + `color`.
+- `categories[].order`: the user's drag order, starting at 0. The array itself is also sent in that order. `colorIndex` is the category's palette slot on the phone, so the colours match on both. `emoji` is the category's emoji, or empty.
+- `theme`: the theme chosen on the phone. `preset` is one of `emerald`, `ocean`, `plum`, `sunset`, `graphite`, `forest`, `rose`, `midnight` or `custom`. The resolved `accent`, `bannerStart` and `bannerEnd` are always filled in as `#RRGGBB`, so a reader doesn't have to know the presets. With `dynamicColor` on, they are the colours the phone actually used.
+
 ## Where BaseCamp keeps it
 
 `%LOCALAPPDATA%\BudgetSync\`:

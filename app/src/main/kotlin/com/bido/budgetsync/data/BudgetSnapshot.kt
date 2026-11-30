@@ -12,6 +12,34 @@ import java.time.LocalDate
 object BudgetSnapshot {
     const val VERSION = 2
 
+    /** An account's look as sent: the effective look (its icon kind if the app/photo is gone) and the 96x96 PNG, base64, for app/photo. */
+    data class LookOut(val look: AccountLook, val imageBase64: String? = null)
+
+    /** The theme as sent: resolved colours as 0xAARRGGBB, written as #RRGGBB by [themeJson]. */
+    data class ThemeOut(val mode: String, val preset: String, val accent: Int, val bannerStart: Int, val bannerEnd: Int, val dynamicColor: Boolean)
+
+    /**
+     * The theme to send for [choice]. With wallpaper colours on and [dynamicPrimary] known (Android 12+), those are the
+     * colours the phone drew (accent = the wallpaper's primary, banner derived from it as ui/Theme.kt does); otherwise the
+     * preset's or the Custom theme's own.
+     */
+    fun themeOf(choice: ThemeChoice, dynamicPrimary: Int? = null): ThemeOut {
+        val dyn = choice.dynamicColor && dynamicPrimary != null
+        val spec = if (dyn) Themes.derive("wallpaper", "Wallpaper", dynamicPrimary!!) else Themes.resolve(choice)
+        return ThemeOut(choice.mode.name, choice.preset, if (dyn) dynamicPrimary!! else spec.accent, spec.bannerStart, spec.bannerEnd, choice.dynamicColor)
+    }
+
+    fun themeJson(t: ThemeOut): JSONObject = JSONObject().put("mode", t.mode).put("preset", t.preset)
+        .put("accent", Themes.hex(t.accent)).put("bannerStart", Themes.hex(t.bannerStart)).put("bannerEnd", Themes.hex(t.bannerEnd))
+        .put("dynamicColor", t.dynamicColor)
+
+    fun lookJson(l: LookOut): JSONObject {
+        val o = JSONObject().put("kind", l.look.kind).put("icon", l.look.icon).put("color", l.look.color).put("emoji", l.look.emoji)
+        val hasImage = l.look.kind == AccountLooks.KIND_APP || l.look.kind == AccountLooks.KIND_PHOTO
+        if (hasImage && !l.imageBase64.isNullOrEmpty()) o.put("image", l.imageBase64)
+        return o
+    }
+
     fun kind(e: Expense): String = when {
         e.category.equals(Calc.INCOME, ignoreCase = true) -> "INCOME"
         e.category.equals(Calc.TRANSFER, ignoreCase = true) -> "TRANSFER"
@@ -34,6 +62,9 @@ object BudgetSnapshot {
         generatedAt: Long,
         appVersion: String,
         appVersionCode: Long,
+        looks: Map<String, LookOut> = emptyMap(),
+        categoryOrder: List<String> = emptyList(),
+        theme: ThemeOut? = null,
     ): JSONObject {
         val entries = Calc.entries(expenses)
         val planMap = Calc.planMap(plans)
@@ -44,10 +75,10 @@ object BudgetSnapshot {
 
         val accountsJson = JSONArray()
         Calc.balances(entries, accounts, today).forEach { a ->
-            accountsJson.put(
-                JSONObject().put("name", a.name).put("hub", a.hub).put("openingBalance", m(a.openingBalance))
-                    .put("openingDay", a.openingDay.toString()).put("balance", m(a.balance))
-            )
+            val o = JSONObject().put("name", a.name).put("hub", a.hub).put("openingBalance", m(a.openingBalance))
+                .put("openingDay", a.openingDay.toString()).put("balance", m(a.balance))
+            looks[a.name]?.let { o.put("look", lookJson(it)) }
+            accountsJson.put(o)
         }
 
         val entriesJson = JSONArray()
@@ -63,8 +94,16 @@ object BudgetSnapshot {
         }
 
         val categoriesJson = JSONArray()
-        summary.categories.forEach { c ->
-            categoriesJson.put(JSONObject().put("name", c.name).put("planned", m(c.planned)).put("emoji", emojis[c.name.lowercase()] ?: ""))
+        // in the user's saved order (names not in it go last), each with its place and the palette slot the phone draws it in
+        val byName = summary.categories.associateBy { it.name.lowercase() }
+        val orderedNames = CategoryOrder.ordered(summary.categories.map { it.name }, categoryOrder)
+        val sentNames = orderedNames + summary.categories.map { it.name }.filter { n -> orderedNames.none { it.equals(n, true) } }
+        sentNames.forEachIndexed { i, n ->
+            val c = byName[n.lowercase()] ?: return@forEachIndexed
+            categoriesJson.put(
+                JSONObject().put("name", c.name).put("planned", m(c.planned)).put("emoji", emojis[c.name.lowercase()] ?: "")
+                    .put("order", i).put("colorIndex", CategoryColors.index(c.name))
+            )
         }
 
         val closingsJson = JSONArray()
@@ -96,7 +135,7 @@ object BudgetSnapshot {
                 forecast.atRisk.forEach { r -> put(JSONObject().put("name", r.name).put("projected", m(r.projected)).put("planned", m(r.planned))) }
             })
 
-        return JSONObject()
+        val out = JSONObject()
             .put("version", VERSION)
             .put("device", "phone")
             .put("appVersion", appVersion)
@@ -108,5 +147,7 @@ object BudgetSnapshot {
             .put("categories", categoriesJson)
             .put("closings", closingsJson)
             .put("summary", summaryJson)
+        theme?.let { out.put("theme", themeJson(it)) }
+        return out
     }
 }

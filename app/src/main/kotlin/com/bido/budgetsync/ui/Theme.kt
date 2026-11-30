@@ -241,7 +241,7 @@ private val CategoryPalette = listOf(
 fun categoryColor(category: String): Color = when {
     category.equals(com.bido.budgetsync.MainViewModel.INCOME, ignoreCase = true) -> incomeColor()
     category.equals(com.bido.budgetsync.MainViewModel.TRANSFER, ignoreCase = true) -> transferColor()
-    else -> CategoryPalette[Math.floorMod(category.trim().lowercase().hashCode(), CategoryPalette.size)]
+    else -> CategoryPalette[com.bido.budgetsync.data.CategoryColors.index(category)]
 }
 
 /** Status colours that stay readable on the green banner: soft coral for over, warm yellow for watch. */

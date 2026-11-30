@@ -33,3 +33,9 @@ object CategoryOrder {
         return m
     }
 }
+
+/** Which of the phone's palette slots a category is drawn in (ui/Theme.kt picks the colour at this index). */
+object CategoryColors {
+    const val SLOTS = 8
+    fun index(category: String): Int = Math.floorMod(category.trim().lowercase().hashCode(), SLOTS)
+}

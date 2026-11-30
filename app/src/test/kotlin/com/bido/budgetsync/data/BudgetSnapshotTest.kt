@@ -106,4 +106,77 @@ class BudgetSnapshotTest {
         assertEquals("Couldn't reach BaseCamp (last tried 14:32)", BaseCampSync.statusLine(at - 3_600_000, at, today, zone))
         assertEquals("Couldn't reach BaseCamp (last tried 14:32)", BaseCampSync.statusLine(0, at, today, zone))
     }
+
+    private fun full(order: List<String> = emptyList(), choice: ThemeChoice = ThemeChoice(), dyn: Int? = null): JSONObject {
+        val looks = mapOf(
+            Accounts.QNB to BudgetSnapshot.LookOut(AccountLook("account_balance", "purple", AccountLooks.KIND_APP, app = "x.y"), "QUJD"),
+            Accounts.HSBC to BudgetSnapshot.LookOut(AccountLook("account_balance", "crimson", AccountLooks.KIND_PHOTO, photoVersion = 5), "REVG"),
+            Accounts.TELDA to BudgetSnapshot.LookOut(AccountLook("credit_card", "cyan", AccountLooks.KIND_EMOJI, emoji = "💳"), "ignored"),
+            Accounts.CASH to BudgetSnapshot.LookOut(AccountLook("account_balance_wallet", "amber")),
+        )
+        return BudgetSnapshot.build(
+            expenses, custom, plans, closings, accounts, MonthBounds.CALENDAR, today, 1L, "1.20", 1,
+            looks = looks, categoryOrder = order, theme = BudgetSnapshot.themeOf(choice, dyn),
+        )
+    }
+
+    @Test fun oldReadersAndOldCallersAreUnaffected() {
+        val s = snap()
+        assertFalse(s.has("theme"))
+        assertFalse(s.getJSONArray("accounts").getJSONObject(0).has("look"))
+        assertEquals(2, s.getInt("version"))
+        assertTrue(s.getJSONObject("summary").has("leftToSpend"))
+    }
+
+    @Test fun accountLooksCarryImagesOnlyForAppAndPhoto() {
+        val a = full().getJSONArray("accounts")
+        val qnb = a.getJSONObject(0).getJSONObject("look")
+        assertEquals("app", qnb.getString("kind"))
+        assertEquals("account_balance", qnb.getString("icon"))
+        assertEquals("purple", qnb.getString("color"))
+        assertEquals("QUJD", qnb.getString("image"))
+        assertEquals("REVG", a.getJSONObject(1).getJSONObject("look").getString("image"))
+        val telda = a.getJSONObject(2).getJSONObject("look")
+        assertEquals("emoji", telda.getString("kind"))
+        assertEquals("💳", telda.getString("emoji"))
+        assertFalse(telda.has("image"))
+        val cash = a.getJSONObject(3).getJSONObject("look")
+        assertEquals("icon", cash.getString("kind"))
+        assertEquals("", cash.getString("emoji"))
+        assertFalse(cash.has("image"))
+    }
+
+    @Test fun categoriesFollowSavedOrderWithIndexColorAndEmoji() {
+        val c = full(order = listOf("Gym", "Going out")).getJSONArray("categories")
+        val names = (0 until c.length()).map { c.getJSONObject(it).getString("name") }
+        assertEquals("Gym", names[0])
+        assertEquals("Going out", names[1])
+        assertEquals((0 until c.length()).toList(), (0 until c.length()).map { c.getJSONObject(it).getInt("order") })
+        for (i in 0 until c.length()) {
+            val o = c.getJSONObject(i)
+            assertEquals(CategoryColors.index(o.getString("name")), o.getInt("colorIndex"))
+            assertTrue(o.getInt("colorIndex") in 0 until CategoryColors.SLOTS)
+        }
+        assertEquals("🏋", c.getJSONObject(0).getString("emoji"))
+        assertEquals(names.toSet(), snap().getJSONArray("categories").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("name") }.toSet() })
+    }
+
+    @Test fun themeIsAlwaysResolvedHex() {
+        val hex = Regex("#[0-9A-F]{6}")
+        val t = full(choice = ThemeChoice(preset = "midnight")).getJSONObject("theme")
+        assertEquals("SYSTEM", t.getString("mode"))
+        assertEquals("midnight", t.getString("preset"))
+        for (k in listOf("accent", "bannerStart", "bannerEnd")) assertTrue(t.getString(k), hex.matches(t.getString(k)))
+        assertEquals("#4F5BD5", t.getString("accent"))
+        assertFalse(t.getBoolean("dynamicColor"))
+        val custom = full(choice = ThemeChoice(mode = ThemeMode.DARK, preset = Themes.CUSTOM, accent = 0xFF0B6BA8.toInt())).getJSONObject("theme")
+        assertEquals("DARK", custom.getString("mode"))
+        for (k in listOf("accent", "bannerStart", "bannerEnd")) assertTrue(hex.matches(custom.getString(k)))
+        val dyn = full(choice = ThemeChoice(dynamicColor = true), dyn = 0xFF336699.toInt()).getJSONObject("theme")
+        assertTrue(dyn.getBoolean("dynamicColor"))
+        assertEquals("#336699", dyn.getString("accent"))
+        for (k in listOf("bannerStart", "bannerEnd")) assertTrue(hex.matches(dyn.getString(k)))
+        // dynamic colour on but unavailable: the preset's own colours
+        assertEquals("#4F5BD5", full(choice = ThemeChoice(preset = "midnight", dynamicColor = true)).getJSONObject("theme").getString("accent"))
+    }
 }
