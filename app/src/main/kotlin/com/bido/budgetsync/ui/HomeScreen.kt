@@ -156,8 +156,8 @@ fun HomeScreen(
                 }
                 FloatingActionButton(
                     onClick = { fabOpen = !fabOpen },
-                    containerColor = if (fabOpen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.secondary,
-                    contentColor = if (fabOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondary,
+                    containerColor = if (fabOpen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (fabOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
                     Icon(if (fabOpen) Icons.Rounded.Close else Icons.Rounded.Add, if (fabOpen) "Close menu" else "Add")
                 }

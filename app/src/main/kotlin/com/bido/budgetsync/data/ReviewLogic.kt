@@ -11,12 +11,16 @@ data class ReviewDraft(
     val amount: String,
     val description: String,
     val category: String,
-    val account: String,
+    /** Null when the message came from a sender with no account set: the card must be given one before it can be saved. */
+    val account: String?,
     val from: String?,
     val to: String?,
 ) {
     val value: Double? get() = Amounts.parse(amount)?.takeIf { it > 0 }
-    val ready: Boolean get() = value != null && (mode != ReviewMode.TRANSFER || (from != null && to != null && from != to))
+    val ready: Boolean get() = value != null &&
+        (if (mode == ReviewMode.TRANSFER) from != null && to != null && from != to else account != null)
+    /** An account must be chosen first: it is never guessed, so balances stay right. */
+    val needsAccount: Boolean get() = mode != ReviewMode.TRANSFER && account == null
     val savedCategory: String
         get() = when (mode) {
             ReviewMode.INCOME -> Calc.INCOME
@@ -33,7 +37,7 @@ data class ReviewConfirm(
 object ReviewLogic {
     const val DUPLICATE_WINDOW_MS = 2 * 60 * 1000L
 
-    fun initialDraft(p: PendingSms, startAccount: String, category: String): ReviewDraft = ReviewDraft(
+    fun initialDraft(p: PendingSms, startAccount: String?, category: String): ReviewDraft = ReviewDraft(
         mode = if (p.isTransfer) ReviewMode.TRANSFER else if (p.incoming) ReviewMode.INCOME else ReviewMode.EXPENSE,
         amount = java.math.BigDecimal.valueOf(p.amount).stripTrailingZeros().toPlainString(),
         description = startDescription(p),

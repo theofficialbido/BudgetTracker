@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -119,7 +120,8 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     val starts = remember { HashMap<String, ReviewDraft>() }
     fun draftOf(p: PendingSms): ReviewDraft = edits[p.key] ?: starts.getOrPut(p.key) {
         val category = if (p.incoming || p.isTransfer) Calc.OTHER else ReviewLogic.suggestCategory(p.merchant, known, categories)
-        ReviewLogic.initialDraft(p, p.account ?: vm.lastAccount(p.incoming), category)
+        // The account comes from the message or its sender's setting, never a guess: a card without one waits for a choice.
+        ReviewLogic.initialDraft(p, p.account ?: vm.senderAccount(p.sender), category)
     }
 
     var expanded by remember { mutableStateOf<String?>(null) }
@@ -184,6 +186,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                     BulkBar(
                         confirmCount = confirmAll.size,
                         dismissCount = actionable.size,
+                        needAccount = actionable.count { draftOf(it).needsAccount },
                         onConfirmAll = { dialog = BulkAction.CONFIRM to false },
                         onDismissAll = { dialog = BulkAction.DISMISS to false },
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -286,7 +289,8 @@ private fun dayOf(p: PendingSms): String = Instant.ofEpochMilli(p.receivedAt).at
 
 @Composable
 private fun BulkBar(
-    confirmCount: Int, dismissCount: Int, onConfirmAll: () -> Unit, onDismissAll: () -> Unit, modifier: Modifier = Modifier,
+    confirmCount: Int, dismissCount: Int, needAccount: Int, onConfirmAll: () -> Unit, onDismissAll: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     AppCard(modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,12 +298,21 @@ private fun BulkBar(
                 Button(onClick = onConfirmAll, enabled = confirmCount > 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Icon(Icons.Default.DoneAll, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Confirm all $confirmCount")
+                    Text("Confirm $confirmCount", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(onClick = onDismissAll, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Icon(Icons.Default.Close, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Dismiss all $dismissCount")
+                    Text("Dismiss $dismissCount", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (needAccount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    Text(
+                        "$needAccount need an account first: open one, or set your bank's account in Settings, Bank SMS.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary,
+                    )
                 }
             }
             Text(
@@ -457,7 +470,7 @@ private fun ReviewItem(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(time, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AccountBadge(
-                            if (draft.mode == ReviewMode.TRANSFER) transferLabel(draft.from, draft.to) else draft.account,
+                            if (draft.mode == ReviewMode.TRANSFER) transferLabel(draft.from, draft.to) else draft.account ?: "Choose account",
                             if (draft.mode == ReviewMode.TRANSFER) null else draft.account,
                         )
                     }

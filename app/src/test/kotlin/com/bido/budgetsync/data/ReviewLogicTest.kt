@@ -87,4 +87,16 @@ class ReviewLogicTest {
         )
         assertEquals("2 spending (3,450 EGP), 1 income (5,000 EGP), 1 transfer (200 EGP)", ReviewLogic.summary(items))
     }
+
+    @Test fun aCardWithNoAccountIsNeverConfirmedByGuessing() {
+        // a bank sender with no account set: the card waits for a choice, so Confirm all and swipe skip it
+        val sp = p("n", 120.0, "GEIDEA*TALABAT", 0)
+        val d = ReviewLogic.initialDraft(sp, null, "Going out")
+        assertTrue(d.needsAccount)
+        assertFalse(d.ready)
+        assertNull(ReviewLogic.toConfirm(sp, d))
+        val chosen = d.copy(account = Accounts.QNB)
+        assertFalse(chosen.needsAccount)
+        assertEquals(Accounts.QNB, ReviewLogic.toConfirm(sp, chosen)?.account)
+    }
 }

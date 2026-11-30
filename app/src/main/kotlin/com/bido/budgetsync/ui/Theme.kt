@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.sp
 
 // "Refined emerald": the same emerald-into-petrol family as before (ToDo is indigo-into-teal, so the two never get
 // mixed up), a little deeper so white text on the banner stays above 4.5:1 everywhere, and calmer around it.
-private val Emerald = Color(0xFF1B7F5C)
+internal val Emerald = Color(0xFF1B7F5C)
 private val Petrol = Color(0xFF0D4F6B)
 private val BannerStart = Color(0xFF166B4C)
 private val BannerEnd = Color(0xFF0C4760)

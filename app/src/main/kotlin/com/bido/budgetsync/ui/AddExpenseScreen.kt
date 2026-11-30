@@ -383,7 +383,7 @@ private fun KindSwitch(kind: AddKind, onKind: (AddKind) -> Unit, modifier: Modif
             ) {
                 Text(
                     label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    color = if (selected) MaterialTheme.colorScheme.secondary else OnBanner,
+                    color = if (selected) Emerald else OnBanner,
                     fontWeight = if (selected) FontWeight.Bold else null,
                 )
             }
