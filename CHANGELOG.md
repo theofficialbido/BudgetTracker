@@ -14,10 +14,12 @@
   - If the reversed transaction is still waiting in To review (same amount within 14 days), it is removed automatically and a notification says so.
   - If it was already saved, To review asks "Reversal of 500 EGP. Delete the matching expense (Dinner, Talabat, 28 Nov)?" with Delete expense and Keep.
   - Otherwise the reversal is only kept in the training log. Refunds and cashback still count as incoming money.
+- **Your budget on BaseCamp:** the app sends BaseCamp a read-only copy of the budget (entries with their accounts, categories, plans, month-end decisions, account balances and the same numbers Home shows), so Claude can read it on the laptop. It goes out about 10 seconds after any change, when the app opens and every hour. It never holds up the app. Settings, BaseCamp has the switch, "Send my budget to BaseCamp" (on unless switched off), and shows when it was last sent. The format is in `docs/sync-contract-v2.md` (`POST /api/budget/sync`, signed like every other request).
 - Jarvis: `addExpense` takes an optional `account`, and `listAccounts` returns each account's name, whether it is the hub, and its balance.
 - The training log export's entries.csv has account, toAccount, place (merchant or payer) and source (MANUAL, SMS, TELDA, QUICK_ADD, ASSISTANT, LEGACY) columns. The reasons in messages.jsonl now include REVERSAL and REVERSAL_NO_MATCH, and the outcomes include REVERSED and MERGED.
 
 ### Changed
+- Settings explains that BaseCamp is now used for app updates and for receiving a copy of the budget.
 - "Transfer" is reserved, like "Income", and can't be used as a category name.
 
 ## 1.15

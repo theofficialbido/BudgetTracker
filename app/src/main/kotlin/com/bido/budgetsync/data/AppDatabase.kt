@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.InvalidationTracker
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
@@ -215,6 +216,9 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var instance: AppDatabase? = null
 
+        /** The tables BaseCamp gets a copy of; any change to them sends a new snapshot (after a short pause). */
+        private val SYNCED_TABLES = arrayOf("expenses", "custom_categories", "plans", "month_closings", "accounts")
+
         /** The four accounts start at 0 from the day accounts arrive (the update, or a fresh install). */
         private fun seedAccounts(db: SupportSQLiteDatabase) {
             val today = java.time.LocalDate.now().toString()
@@ -357,6 +361,10 @@ abstract class AppDatabase : RoomDatabase() {
                         override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db)
                     })
                     .build()
+                // Every change to the budget, from any screen, Jarvis or a bank message, queues a copy for BaseCamp.
+                db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(SYNCED_TABLES) {
+                    override fun onInvalidated(tables: Set<String>) { runCatching { BaseCampSync.changed(app) } }
+                })
                 db.also { instance = it }
             }
         }

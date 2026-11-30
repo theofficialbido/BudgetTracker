@@ -9,6 +9,7 @@ import com.bido.budgetsync.data.AccountSetting
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
+import com.bido.budgetsync.data.BaseCampSync
 import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.CategoryEmoji
 import com.bido.budgetsync.data.Closing
@@ -125,6 +126,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onOpen() {
         currentMonth.value = _bounds.value.monthOf(LocalDate.now())
         SmsScanScheduler.ensurePeriodic(getApplication())
+        BaseCampSync.ensurePeriodic(getApplication())
+        BaseCampSync.soon(getApplication())   // a fresh copy for BaseCamp; never waits for it
         Alerts.reschedule(getApplication())   // keeps the 9pm reminder alarm set, also right after an update
         viewModelScope.launch {
             // brings the old cached copy of Budget.xlsx into the phone's own storage, once
@@ -197,6 +200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _bounds.value = b
         currentMonth.value = b.monthOf(LocalDate.now())
         refreshWidget()
+        BaseCampSync.changed(getApplication())   // the summary BaseCamp holds covers different days now
     }
 
     /** Starts [month] on [date] (e.g. October from 25 September); the month before ends the day before. Returns an error, or null. */
@@ -497,11 +501,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.host = host; prefs.token = token
         _host.value = prefs.host; _token.value = prefs.token
         checkForUpdate()
+        BaseCampSync.soon(getApplication())
     }
 
     fun setAutoDiscover(on: Boolean) {
         prefs.autoDiscover = on
         _autoDiscover.value = on
+    }
+
+    // ---- the copy of the budget BaseCamp keeps -------------------------------------------------------------------
+
+    private val _syncEnabled = MutableStateFlow(prefs.syncEnabled)
+    val syncEnabled = _syncEnabled.asStateFlow()
+
+    private fun syncLine() = BaseCampSync.statusLine(prefs.lastSyncOkMs, prefs.lastSyncTryMs, LocalDate.now())
+    private val _syncStatus = MutableStateFlow(syncLine())
+    /** "Last sent: today 14:32", "Not sent yet" or "Couldn't reach BaseCamp (last tried 14:32)". */
+    val syncStatus = _syncStatus.asStateFlow()
+
+    // the background job writes the times; follow them so Settings shows the latest
+    private val stopListening = prefs.listen { key -> if (key == "lastSyncOkMs" || key == "lastSyncTryMs") _syncStatus.value = syncLine() }
+
+    override fun onCleared() {
+        stopListening()
+        super.onCleared()
+    }
+
+    fun setSyncEnabled(on: Boolean) {
+        prefs.syncEnabled = on
+        _syncEnabled.value = on
+        if (on) BaseCampSync.soon(getApplication())
     }
 
     fun setSmsEnabled(on: Boolean) {

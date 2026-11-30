@@ -101,6 +101,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val update by vm.update.collectAsState()
     val checking by vm.checkingUpdate.collectAsState()
     val autoDiscover by vm.autoDiscover.collectAsState()
+    val syncEnabled by vm.syncEnabled.collectAsState()
+    val syncStatus by vm.syncStatus.collectAsState()
     val senderAccounts by vm.senderAccounts.collectAsState()
     val smsEnabled by vm.smsEnabled.collectAsState()
     val smsIncome by vm.smsIncome.collectAsState()
@@ -134,9 +136,25 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 SectionTitle("BaseCamp")
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "BaseCamp, on the laptop, delivers app updates and keeps a read-only copy of your budget so Claude can " +
+                                "answer questions about it. This phone stays the only place your data is changed.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SwitchRow(
+                            "Send my budget to BaseCamp",
+                            "A copy goes out a few seconds after each change, when the app opens and every hour, whenever BaseCamp is reachable.",
+                            syncEnabled,
+                        ) { vm.setSyncEnabled(it) }
+                        if (syncEnabled) {
+                            Text(
+                                syncStatus, fontSize = 13.sp,
+                                color = if (syncStatus.startsWith("Couldn't")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         SwitchRow(
                             "Find BaseCamp automatically",
-                            "Looks for BaseCamp on whatever Wi-Fi you're on, so a new network or IP address doesn't matter. Only used to fetch app updates; all your data stays on this phone.",
+                            "Looks for BaseCamp on whatever Wi-Fi you're on, so a new network or IP address doesn't matter.",
                             autoDiscover,
                         ) { vm.setAutoDiscover(it) }
                         OutlinedTextField(

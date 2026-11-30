@@ -203,6 +203,7 @@ class BootReceiver : android.content.BroadcastReceiver() {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             SelfUpdater.clearNotification(context)
             SmsScanScheduler.ensurePeriodic(context)
+            BaseCampSync.ensurePeriodic(context)
         }
     }
 }

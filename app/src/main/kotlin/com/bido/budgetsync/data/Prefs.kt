@@ -3,7 +3,7 @@ package com.bido.budgetsync.data
 import android.content.Context
 
 /**
- * Small settings store: BaseCamp address and code (for app updates), SMS options and each sender's
+ * Small settings store: BaseCamp address and code (for app updates and the budget copy), SMS options and each sender's
  * account, the accounts last used, reminders and month dates. Opening balances are in the database ([AccountSetting]).
  */
 class Prefs(context: Context) {
@@ -122,6 +122,27 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("lastIncomeAccount", v).apply()
 
     fun lastAccount(income: Boolean) = if (income) lastIncomeAccount else lastExpenseAccount
+
+    /** Send a copy of the budget to BaseCamp after each change and every hour. On unless switched off. */
+    var syncEnabled: Boolean
+        get() = sp.getBoolean("syncEnabled", true)
+        set(v) = sp.edit().putBoolean("syncEnabled", v).apply()
+
+    /** When BaseCamp last stored a copy, and when the last try was (0 = never). */
+    var lastSyncOkMs: Long
+        get() = sp.getLong("lastSyncOkMs", 0L)
+        set(v) = sp.edit().putLong("lastSyncOkMs", v).apply()
+
+    var lastSyncTryMs: Long
+        get() = sp.getLong("lastSyncTryMs", 0L)
+        set(v) = sp.edit().putLong("lastSyncTryMs", v).apply()
+
+    /** Calls [onChange] with the key whenever a setting changes, until the returned function is called. */
+    fun listen(onChange: (String) -> Unit): () -> Unit {
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> key?.let(onChange) }
+        sp.registerOnSharedPreferenceChangeListener(l)
+        return { sp.unregisterOnSharedPreferenceChangeListener(l) }
+    }
 
     /** The old cached copy of Budget.xlsx. [LegacyImport] moves it into the database once and then clears it. */
     var cachedState: String?

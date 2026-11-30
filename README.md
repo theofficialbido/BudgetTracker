@@ -2,7 +2,7 @@
 
 An Android expense and income tracker. Everything is stored on the phone: entries, accounts, plans, categories, month-end decisions and which days each month covers. It needs no laptop and no spreadsheet to work.
 
-BaseCamp, the Windows app that also serves the ToDo app, is used for one thing only: delivering new builds of this app (Settings, App updates).
+BaseCamp, the Windows app that also serves the ToDo app, is used for two things: delivering new builds of this app (Settings, App updates) and receiving a read-only copy of the budget, so Claude can answer questions about it on the laptop. The copy goes one way only: the phone stays the single source of truth and BaseCamp only sends back a receipt. It is sent about 10 seconds after any change, when the app opens and every hour, whenever BaseCamp is reachable (switch: Settings, BaseCamp, Send my budget to BaseCamp; on by default). The format is `docs/sync-contract-v2.md`.
 
 - `app/`: the Android app (Kotlin, Jetpack Compose, Room, WorkManager).
 
@@ -36,8 +36,8 @@ Android installs a new APK over the old app, keeping all its data, only if the p
 1. Build and publish: `gradlew :app:publishUpdate` (copies the APK and `version.json` to `%LOCALAPPDATA%\BudgetSync\update`, where BaseCamp serves them).
 2. On the phone, with BaseCamp reachable: Settings, App updates, Check for update, then Download and install. The first time, Android asks to allow installs from this app.
 
-BaseCamp serves `GET /api/budget/app/version` and `GET /api/budget/app/apk`. The app also probes `GET /api/budget/state` to confirm an address is BaseCamp. Every request is signed with the pairing code (HMAC-SHA256 over method, path, time, a one-time nonce and the body; the code itself is never sent), and BaseCamp's reply carries a proof that it knows the code too. The signer is `app/src/main/kotlin/com/bido/budgetsync/data/RequestSigner.kt`, kept identical in BaseCamp and ToDo.
+BaseCamp serves `GET /api/budget/app/version` and `GET /api/budget/app/apk`, and takes the budget copy at `POST /api/budget/sync`. The app also probes `GET /api/budget/state` to confirm an address is BaseCamp. Every request is signed with the pairing code (HMAC-SHA256 over method, path, time, a one-time nonce and the body; the code itself is never sent), and BaseCamp's reply carries a proof that it knows the code too. The signer is `app/src/main/kotlin/com/bido/budgetsync/data/RequestSigner.kt`, kept identical in BaseCamp and ToDo.
 
-## Pairing (for updates only)
+## Pairing (updates and the budget copy)
 
 In BaseCamp, Settings shows the address, port and the pairing code. Enter the code in this app's Settings, under BaseCamp.

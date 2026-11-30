@@ -15,8 +15,8 @@ class LinkException(val kind: Kind, message: String) : Exception(message) {
 }
 
 /**
- * Plain HTTP to BaseCamp on the home network. The app keeps all its data on the phone; this connection is only used to
- * fetch new builds of the app itself.
+ * Plain HTTP to BaseCamp on the home network. The app keeps all its data on the phone; this connection fetches new builds
+ * of the app and hands BaseCamp a read-only copy of the budget. Nothing comes back from BaseCamp except a receipt.
  */
 class BaseCampClient(host: String, token: String, private val connectMs: Int = 4000) {
     /** Every route lives under /api/budget on the single BaseCamp server, which also serves the ToDo app. */
@@ -56,11 +56,55 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
         }
     }
 
+    /**
+     * Hands BaseCamp a copy of the whole budget (sync contract v2, `POST /api/budget/sync`). Returns when BaseCamp stored it,
+     * as its `receivedAt`; throws [LinkException] otherwise.
+     */
+    fun sendBudget(snapshot: String): Long {
+        val o = JSONObject(post("/sync", snapshot.toByteArray(Charsets.UTF_8)))
+        if (!o.optBoolean("ok", false)) throw LinkException(LinkException.Kind.OTHER, "BaseCamp did not store the budget")
+        return o.optLong("receivedAt", System.currentTimeMillis())
+    }
+
     /** Signs the request (the code itself is never sent) and returns the nonce the reply's proof must match. */
-    private fun sign(conn: HttpURLConnection, method: String, url: URL): String {
+    private fun sign(conn: HttpURLConnection, method: String, url: URL, body: ByteArray? = null): String {
         val nonce = RequestSigner.newNonce()
-        RequestSigner.headers(token, method, url.file, null, nonce).forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        RequestSigner.headers(token, method, url.file, body, nonce).forEach { (k, v) -> conn.setRequestProperty(k, v) }
         return nonce
+    }
+
+    /** A signed JSON POST; the signature covers the body's hash, so it cannot be changed on the way. */
+    private fun post(path: String, body: ByteArray): String {
+        val url = URL(base + path)
+        val conn = try {
+            (url.openConnection() as HttpURLConnection)
+        } catch (e: IOException) {
+            throw LinkException(LinkException.Kind.UNREACHABLE, "Bad address")
+        }
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = connectMs
+            conn.readTimeout = 30000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setFixedLengthStreamingMode(body.size)
+            val nonce = sign(conn, "POST", url, body)
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code in 200..299) requireLaptop(conn, nonce)
+            return when (code) {
+                in 200..299 -> text
+                401 -> throw authError(text)
+                404 -> throw LinkException(LinkException.Kind.NOT_FOUND, "BaseCamp answered 404")
+                else -> throw LinkException(LinkException.Kind.OTHER, "BaseCamp answered $code")
+            }
+        } catch (e: IOException) {
+            throw LinkException(LinkException.Kind.UNREACHABLE, "BaseCamp not reachable")
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** A reply without the right proof came from some other device on that address, not from BaseCamp. */
@@ -104,7 +148,7 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
     }
 }
 
-/** Finds BaseCamp on the current network, for the update check. */
+/** Finds BaseCamp on the current network, for the update check and the budget copy. */
 object BaseCampLink {
     private val mutex = Mutex()
 
