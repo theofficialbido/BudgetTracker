@@ -6,39 +6,47 @@ plugins {
 }
 
 // Android only installs an APK over the installed app (keeping its data) if it has the same package, the same signing
-// key and a higher versionCode. The key is the debug keystore, which stays the same on this laptop. The versionCode is
-// minutes since 2026-01-01, so every build is newer than the last one without anyone remembering to bump it.
+// key and a higher versionCode. The versionCode is minutes since 2026-01-01, so every build is newer than the last one
+// without anyone remembering to bump it.
 val appVersionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
 val appVersionName = "1.22"
 
+// Release signing comes from RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD,
+// as environment variables or Gradle properties of the same name. Without all four, the release build is signed with
+// the debug key, so anyone can still build and install it.
+val releaseSigning: Map<String, String?> =
+    listOf("RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD").associateWith { key ->
+        (findProperty(key) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+    }
+val hasReleaseKey = releaseSigning.values.all { it != null }
+
 android {
-    namespace = "com.bido.budgetsync"
+    namespace = "app.budgetsync"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.bido.budgetsync"
+        applicationId = "app.budgetsync"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
     }
 
-    // The release build is the real app: not debuggable, no developer tooling. It is signed with the same key as the app
-    // already installed, otherwise Android would refuse to update it in place and the phone's data would have to be wiped.
-    // (A Google Play release would use its own upload key instead.)
     signingConfigs {
-        create("release") {
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("RELEASE_STORE_FILE")!!)
+                storePassword = releaseSigning.getValue("RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigning.getValue("RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigning.getValue("RELEASE_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
         release {
             isDebuggable = false
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
     lint { checkReleaseBuilds = false }
@@ -54,8 +62,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 /**
- * Builds the APK and publishes it for the phone: copies it and a version.json to %LOCALAPPDATA%\BudgetSync\update,
- * where the laptop helper serves it to the app's "Check for update" button.
+ * Optional, for BaseCamp users on Windows: builds the release APK and copies it with a version.json to
+ * %LOCALAPPDATA%\BudgetSync\update, where BaseCamp serves it to the app's "Check for update" button.
  */
 tasks.register("publishUpdate") {
     group = "distribution"
@@ -66,9 +74,7 @@ tasks.register("publishUpdate") {
         val apk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
         apk.copyTo(File(dir, "app.apk"), overwrite = true)
         File(dir, "version.json").writeText("""{"versionCode":$appVersionCode,"versionName":"$appVersionName"}""")
-        // a copy with a friendly name in the project folder, for installing by hand the first time
-        apk.copyTo(File(rootProject.projectDir, "BudgetTracker.apk"), overwrite = true)
-        println("Published Budget Tracker $appVersionName (build $appVersionCode) to $dir")
+        println("Published BudgetSync $appVersionName (build $appVersionCode) to $dir")
     }
 }
 

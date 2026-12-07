@@ -12,8 +12,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
     <permission
-        android:name="com.bido.permission.ASSISTANT"
-        android:label="Personal assistant access"
+        android:name="app.budgetsync.permission.ASSISTANT"
+        android:label="BudgetSync assistant access"
         android:protectionLevel="signature" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -88,9 +88,9 @@
 
         <provider
             android:name=".assistant.AssistantProvider"
-            android:authorities="com.bido.budgetsync.assistant"
+            android:authorities="app.budgetsync.assistant"
             android:exported="true"
-            android:permission="com.bido.permission.ASSISTANT" />
+            android:permission="app.budgetsync.permission.ASSISTANT" />
 
         <!-- Reads Telda's notifications once the user allows Notification access; every other app's are ignored. -->
         <service

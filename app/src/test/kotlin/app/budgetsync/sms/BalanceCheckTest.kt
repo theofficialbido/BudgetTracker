@@ -1,0 +1,106 @@
+package app.budgetsync.sms
+
+import app.budgetsync.data.Expense
+import app.budgetsync.data.PendingSms
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+class BalanceCheckTest {
+    private val zone = ZoneId.of("Africa/Cairo")
+    private val day = LocalDate.of(2026, 12, 7)
+    private val at = day.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun card(key: String, amount: Double, account: String?, incoming: Boolean = false, kind: String = PendingSms.KIND_NORMAL,
+                     toAccount: String? = null, matched: String? = null, status: String = PendingSms.PENDING) =
+        PendingSms(key, "QNB", amount, "", at, status = status, incoming = incoming, kind = kind, account = account,
+            toAccount = toAccount, matchedExpenseId = matched)
+
+    private fun saved(id: String, amount: Double, account: String?, category: String = "Other", source: String = Expense.SOURCE_MANUAL,
+                      date: LocalDate = day) = Expense(id, date.toString(), category, "", amount, account = account, source = source)
+
+    // ---- reading the balance -----------------------------------------------------------------------------------
+
+    @Test fun readsTheUsualBalanceWordings() {
+        assertEquals(5000.0, SmsParser.findBalance("Your account was debited with LE 1,200 at Amazon. Balance: LE 5,000")!!, 0.001)
+        assertEquals(4000.0, SmsParser.findBalance("Available balance EGP 4,000. You paid EGP 90 at Uber")!!, 0.001)
+        assertEquals(6200.0, SmsParser.findBalance("credited with EGP 1,500.00 via IPN. Available balance EGP 6,200.00")!!, 0.001)
+        assertEquals(950.5, SmsParser.findBalance("You spent EGP 49.50 at Talabat. Your new balance is 950.50 EGP")!!, 0.001)
+        assertEquals(1234.56, SmsParser.findBalance("Purchase EGP 10 at X. Avl Bal: EGP 1,234.56")!!, 0.001)
+        assertEquals(-200.0, SmsParser.findBalance("Debited EGP 300. Balance: EGP -200")!!, 0.001)
+    }
+
+    @Test fun readsArabicBalances() {
+        assertEquals(1500.0, SmsParser.findBalance("تم خصم 250 جنيه من حسابك لدى كارفور. رصيدك الحالي 1,500 جنيه")!!, 0.001)
+        assertEquals(820.25, SmsParser.findBalance("عملية شراء بمبلغ 30 ج.م. الرصيد المتاح: ج.م ٨٢٠٫٢٥")!!, 0.001)
+    }
+
+    @Test fun noBalanceWhenTheFigureIsSomethingElse() {
+        assertNull(SmsParser.findBalance("Purchase of EGP 250.50 at CARREFOUR MAADI on 12/09 with card ending 1234"))
+        assertNull(SmsParser.findBalance("Your Telda balance has been topped up with EGP 500"))
+        assertNull(SmsParser.findBalance("Balance on 28/11/2026 for account **1234"))
+        assertNull(SmsParser.findBalance("Purchase EGP 100 at X. Available limit EGP 9,000"))
+    }
+
+    @Test fun spendingCarriesTheBalanceAndTheAmountStaysTheSpending() {
+        val p = SmsParser.parse("Your account was debited with LE 1,200 at Amazon. Balance: LE 5,000")!!
+        assertEquals(1200.0, p.amount, 0.001)
+        assertEquals(5000.0, p.balance!!, 0.001)
+        assertNull(SmsParser.parse("Purchase of EGP 250.50 at CARREFOUR")!!.balance)
+    }
+
+    // ---- comparing -----------------------------------------------------------------------------------------------
+
+    @Test fun compareRaisesFlagsOrLeavesAlone() {
+        assertEquals(BalanceCheck.Result.Raise(120.0), BalanceCheck.compare(1120.0, 1000.0))
+        assertEquals(BalanceCheck.Result.Missing(250.5), BalanceCheck.compare(749.5, 1000.0))
+        assertEquals(BalanceCheck.Result.Same, BalanceCheck.compare(1000.5, 1000.0))      // within the tolerance
+        assertEquals(BalanceCheck.Result.Same, BalanceCheck.compare(999.0, 1000.0))
+    }
+
+    @Test fun onlyRecentMessagesAreCompared() {
+        assertTrue(BalanceCheck.fresh(at, at + 60_000))
+        assertFalse(BalanceCheck.fresh(at, at + 2 * 3600_000L))                            // an inbox look-back
+    }
+
+    @Test fun theWaitingMessageItselfCounts() {
+        // app says 1,000 before the purchase; the bank says 900 after a 100 purchase that is still waiting: nothing is off
+        val waiting = listOf(card("a", 100.0, "QNB"))
+        val expected = 1000.0 + BalanceCheck.waitingEffect("QNB", waiting, emptyList(), zone)
+        assertEquals(BalanceCheck.Result.Same, BalanceCheck.compare(900.0, expected))
+    }
+
+    @Test fun waitingEffectFollowsEachKindOfCard() {
+        val expense = saved("e1", 70.0, "QNB", source = Expense.SOURCE_SMS)
+        val pending = listOf(
+            card("spend", 100.0, "QNB"),
+            card("in", 500.0, "QNB", incoming = true),
+            card("cash", 200.0, "QNB", kind = PendingSms.KIND_TRANSFER, toAccount = "Cash"),
+            card("toQnb", 40.0, "HSBC", kind = PendingSms.KIND_TRANSFER, toAccount = "QNB"),
+            card("rev", 70.0, "QNB", kind = PendingSms.KIND_REVERSAL, matched = "e1"),
+            card("miss", 30.0, "QNB", kind = PendingSms.KIND_MISSING),
+            card("other", 999.0, "HSBC"),
+            card("done", 999.0, "QNB", status = PendingSms.CONFIRMED),
+        )
+        assertEquals(-100.0 + 500 - 200 + 40 + 70 - 30, BalanceCheck.waitingEffect("QNB", pending, listOf(expense), zone), 0.001)
+        assertEquals(-999.0 - 40, BalanceCheck.waitingEffect("HSBC", pending, listOf(expense), zone), 0.001)
+    }
+
+    @Test fun aMessageAlreadyTypedInByHandIsNotCountedTwice() {
+        val pending = listOf(card("a", 100.0, "QNB"))
+        // typed in by hand: the app's balance already has it
+        assertEquals(0.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("m", 100.0, "QNB")), zone), 0.001)
+        // saved from another bank message (two coffees of the same price): still counted
+        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("s", 100.0, "QNB", source = Expense.SOURCE_SMS)), zone), 0.001)
+        // a different account or an old one: still counted
+        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("h", 100.0, "HSBC")), zone), 0.001)
+        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("o", 100.0, "QNB", date = day.minusDays(5))), zone), 0.001)
+        // one typed-in entry covers only one waiting message
+        val two = listOf(card("a", 100.0, "QNB"), card("b", 100.0, "QNB"))
+        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", two, listOf(saved("m", 100.0, "QNB")), zone), 0.001)
+    }
+}

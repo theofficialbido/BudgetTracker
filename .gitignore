@@ -1,9 +1,26 @@
+# Gradle and build outputs
 .gradle/
 build/
-local.properties
-*.apk
-testdata/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
 
-# Training log exports from the phone: real bank messages, never commit
+# Local machine and IDE files
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Packages and signing keys: never commit these
+*.apk
+*.aab
+*.jks
+*.keystore
+signing.env
+*.env
+
+# Local test data and message-log exports (they contain real bank messages)
+testdata/
 budgetsync-training/
 budgetsync-training*.zip
