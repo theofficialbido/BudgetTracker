@@ -118,4 +118,18 @@ class ReviewLogicTest {
         assertEquals("Breakfast", ReviewLogic.suggestCategory("CAFE", known, cats))
         assertEquals("Other", ReviewLogic.suggestCategory("", known, cats))
     }
+
+    @Test fun unknownMerchantStartsOnTheAccountsUsualCategory() {
+        val cats = listOf("Breakfast", "Going out", "Moto", "Other")
+        assertEquals("Going out", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, Accounts.QNB))
+        assertEquals("Breakfast", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, "telda"))
+        assertEquals("Moto", ReviewLogic.suggestCategory("", emptyMap(), cats, Accounts.HSBC))
+        assertEquals("no usual category for Cash", "Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, Accounts.CASH))
+        assertEquals("Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, null))
+        // a merchant seen before keeps its own category
+        val known = ReviewLogic.merchantCategories(listOf(e("Breakfast", "TALABAT", 1)))
+        assertEquals("Breakfast", ReviewLogic.suggestCategory("TALABAT", known, cats, Accounts.QNB))
+        // a usual category that does not exist (yet) falls back to Other
+        assertEquals("Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), listOf("Breakfast", "Other"), Accounts.HSBC))
+    }
 }
