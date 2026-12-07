@@ -52,7 +52,7 @@ object ReversalMatch {
 
         pending
             .filter {
-                it.status == PendingSms.PENDING && !it.incoming && !it.isReversal && cents(it.amount) == target &&
+                it.status == PendingSms.PENDING && !it.incoming && !it.isReversal && !it.isMissing && cents(it.amount) == target &&
                     it.receivedAt >= since && it.receivedAt <= at + PendingSms.SAME_MESSAGE_WINDOW_MS
             }
             .sortedWith(

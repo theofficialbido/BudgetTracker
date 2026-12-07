@@ -525,7 +525,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             c to Expense(
                 date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
                 account = c.account, toAccount = if (transfer) c.toAccount else null, place = c.p.merchant,
-                source = if (c.p.sender == TeldaNotifications.SENDER) Expense.SOURCE_TELDA else Expense.SOURCE_SMS,
+                source = when {
+                    c.p.isMissing -> Expense.SOURCE_MANUAL      // a forgotten expense you are entering now
+                    c.p.sender == TeldaNotifications.SENDER -> Expense.SOURCE_TELDA
+                    else -> Expense.SOURCE_SMS
+                },
             )
         }
         saved.lastOrNull { (c, e) -> e.category != TRANSFER && c.account != null }
@@ -599,6 +603,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshWidget()
         }
     }
+
+    /**
+     * A "missing expense" card's "Only fix the balance": nothing is added as spending, the account's opening balance goes
+     * down by the gap so the app matches what the bank said. Like a confirm, it only happens if the card is still waiting
+     * ([PendingSmsDao.claim]), so a double tap or a tap plus a swipe lowers the balance once.
+     */
+    fun fixBalanceOnly(p: PendingSms) {
+        val account = Accounts.normalize(p.account) ?: return dismissPending(p)
+        viewModelScope.launch {
+            val before = db.withTransaction {
+                if (db.pendingSmsDao().claim(p.key) != 1) return@withTransaction null
+                val b = Calc.balances(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now())
+                    .first { it.name == account }
+                AccountSetting(account, b.openingBalance, b.openingDay.toString()).also {
+                    db.accountDao().upsert(it.copy(openingBalance = b.openingBalance - p.amount))
+                }
+            } ?: return@launch
+            refreshWidget()
+            say(
+                "$account balance lowered by ${moneyText(p.amount)} EGP",
+                undo = {
+                    viewModelScope.launch {
+                        db.withTransaction {
+                            db.accountDao().upsert(before)
+                            db.pendingSmsDao().setStatus(p.key, PendingSms.PENDING)
+                        }
+                        refreshWidget()
+                    }
+                },
+            )
+        }
+    }
+
+    private fun moneyText(v: Double) = java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
 
     fun dismissPending(p: PendingSms) = dismissPendingBatch(listOf(p))
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -144,7 +146,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     val chosen = pending.filter { it.key in selected && !it.isReversal }
     val selecting = chosen.isNotEmpty()
     fun confirmable(list: List<PendingSms>): List<ReviewConfirm> =
-        list.filter { !it.isReversal && !ReviewLogic.isPairing(it, savedIds) }.mapNotNull { ReviewLogic.toConfirm(it, draftOf(it)) }
+        list.filter { ReviewLogic.quickConfirmable(it, savedIds) }.mapNotNull { ReviewLogic.toConfirm(it, draftOf(it)) }
 
     fun toggle(p: PendingSms) { selected = if (p.key in selected) selected - p.key else selected + p.key }
     fun tell(text: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
@@ -186,7 +188,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                     BulkBar(
                         confirmCount = confirmAll.size,
                         dismissCount = actionable.size,
-                        needAccount = actionable.count { draftOf(it).needsAccount },
+                        needAccount = actionable.count { !it.isMissing && draftOf(it).needsAccount },
                         onConfirmAll = { dialog = BulkAction.CONFIRM to false },
                         onDismissAll = { dialog = BulkAction.DISMISS to false },
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -233,6 +235,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                             },
                             onDismiss = { vm.dismissPending(p) },
                             onTransferPair = { vm.acceptTransferPair(p) },
+                            onFixBalance = { vm.fixBalanceOnly(p) },
                             modifier = cardModifier,
                         )
                     }
@@ -252,7 +255,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                 Text(
                     if (action == BulkAction.CONFIRM) {
                         ReviewLogic.summary(items) + "." +
-                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid amount or needs a transfer check)." else "") +
+                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid amount, needs a transfer check, or a missing expense to explain)." else "") +
                             "\n\nReversal cards are never included. You can undo afterwards."
                     } else {
                         "Nothing is saved for these messages. Reversal cards stay in the list. You can undo afterwards."
@@ -384,11 +387,14 @@ private fun ReviewItem(
     onConfirm: () -> Boolean,
     onDismiss: () -> Unit,
     onTransferPair: () -> Unit,
+    onFixBalance: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val onConfirmNow by rememberUpdatedState(onConfirm)
     val onDismissNow by rememberUpdatedState(onDismiss)
     val swipeOn = !expanded && !selecting
+    // A missing-expense card needs a decision (what was it, or only fix the balance), so it never confirms on a swipe.
+    val quickConfirm = !pairing && !p.isMissing
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
@@ -399,12 +405,14 @@ private fun ReviewItem(
             }
         },
     )
-    val accent = when (draft.mode) {
-        ReviewMode.INCOME -> categoryColor(MainViewModel.INCOME)
-        ReviewMode.TRANSFER -> transferColor()
-        ReviewMode.EXPENSE -> MaterialTheme.colorScheme.tertiary
+    val accent = when {
+        p.isMissing -> MaterialTheme.colorScheme.error
+        draft.mode == ReviewMode.INCOME -> categoryColor(MainViewModel.INCOME)
+        draft.mode == ReviewMode.TRANSFER -> transferColor()
+        else -> MaterialTheme.colorScheme.tertiary
     }
-    val title = draft.description.ifBlank { MerchantName.clean(p.merchant) }.ifBlank { p.sender }
+    val title = draft.description.ifBlank { MerchantName.clean(p.merchant) }
+        .ifBlank { if (p.isMissing) "Missing from ${p.account ?: p.sender}" else p.sender }
     val amountText = (if (draft.mode == ReviewMode.INCOME) "+" else "") + moneyPrecise(draft.value ?: p.amount)
     val time = Instant.ofEpochMilli(p.receivedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))
     val shape = RoundedCornerShape(18.dp)
@@ -414,7 +422,7 @@ private fun ReviewItem(
         state = state,
         modifier = modifier,
         enableDismissFromStartToEnd = swipeOn,
-        enableDismissFromEndToStart = swipeOn && !pairing,
+        enableDismissFromEndToStart = swipeOn && quickConfirm,
         backgroundContent = {
             val dir = state.dismissDirection
             if (dir == SwipeToDismissBoxValue.EndToStart) {
@@ -436,9 +444,11 @@ private fun ReviewItem(
                         onLongClick = onSelect,
                     )
                     .semantics {
-                        contentDescription = "$title, $amountText EGP, ${draft.category}, $time" + if (duplicate) ", possible duplicate" else ""
+                        contentDescription = "$title, $amountText EGP, ${draft.category}, $time" +
+                            (if (duplicate) ", possible duplicate" else "") + (if (p.isMissing) ", missing expense" else "")
                         customActions = buildList {
-                            if (!pairing) add(CustomAccessibilityAction("Confirm") { onConfirm() })
+                            if (quickConfirm) add(CustomAccessibilityAction("Confirm") { onConfirm() })
+                            if (p.isMissing) add(CustomAccessibilityAction("Only fix the balance") { onFixBalance(); true })
                             add(CustomAccessibilityAction("Dismiss") { onDismiss(); true })
                             add(CustomAccessibilityAction("Select") { onSelect(); true })
                         }
@@ -456,10 +466,11 @@ private fun ReviewItem(
                 } else {
                     Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
                         Icon(
-                            when (draft.mode) {
-                                ReviewMode.INCOME -> Icons.Default.Payments
-                                ReviewMode.TRANSFER -> Icons.Default.SwapHoriz
-                                ReviewMode.EXPENSE -> Icons.Default.Sms
+                            when {
+                                p.isMissing -> Icons.Default.Warning
+                                draft.mode == ReviewMode.INCOME -> Icons.Default.Payments
+                                draft.mode == ReviewMode.TRANSFER -> Icons.Default.SwapHoriz
+                                else -> Icons.Default.Sms
                             },
                             null, tint = accent,
                         )
@@ -476,6 +487,9 @@ private fun ReviewItem(
                         )
                     }
                     when {
+                        p.isMissing -> Text(
+                            "Did you forget an expense?", fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium,
+                        )
                         pairing -> Text("Looks like a transfer to ${p.toAccount}", fontSize = 12.sp, color = transferColor())
                         duplicate -> Text("Possible duplicate", fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
                     }
@@ -494,7 +508,8 @@ private fun ReviewItem(
                 Box {
                     IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.MoreVert, "More actions for $title") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (!pairing) DropdownMenuItem(text = { Text("Confirm") }, leadingIcon = { Icon(Icons.Default.Done, null) }, onClick = { menu = false; onConfirm() })
+                        if (quickConfirm) DropdownMenuItem(text = { Text("Confirm") }, leadingIcon = { Icon(Icons.Default.Done, null) }, onClick = { menu = false; onConfirm() })
+                        if (p.isMissing) DropdownMenuItem(text = { Text("Only fix the balance") }, leadingIcon = { Icon(Icons.Default.AccountBalance, null) }, onClick = { menu = false; onFixBalance() })
                         DropdownMenuItem(text = { Text("Dismiss") }, leadingIcon = { Icon(Icons.Default.Delete, null) }, onClick = { menu = false; onDismiss() })
                         DropdownMenuItem(text = { Text(if (expanded) "Collapse" else "Edit details") }, leadingIcon = { Icon(Icons.Default.Sms, null) }, onClick = { menu = false; onToggleExpand() })
                         DropdownMenuItem(text = { Text(if (isSelected) "Deselect" else "Select") }, leadingIcon = { Icon(Icons.Default.CheckCircle, null) }, onClick = { menu = false; onSelect() })
@@ -502,7 +517,10 @@ private fun ReviewItem(
                 }
             }
             if (expanded) {
-                Editor(p, draft, categories, paired, pairing, onDraft, onConfirm = { onConfirm() }, onDismiss = onDismiss, onTransferPair = onTransferPair)
+                Editor(
+                    p, draft, categories, paired, pairing, onDraft, onConfirm = { onConfirm() }, onDismiss = onDismiss,
+                    onTransferPair = onTransferPair, onFixBalance = onFixBalance,
+                )
             }
         }
     }
@@ -545,12 +563,30 @@ private fun Editor(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onTransferPair: () -> Unit,
+    onFixBalance: () -> Unit,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             "${p.sender}, " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.receivedAt)),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // The bank said this account holds less than the app expected: an expense was probably never entered.
+        if (p.isMissing) {
+            val account = p.account ?: p.sender
+            Column(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Did you forget an expense?", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "$account says it holds ${p.bankBalance?.let { moneyPrecise(it) } ?: "?"} EGP, but the app expected " +
+                        "${p.bankBalance?.let { moneyPrecise(it + p.amount) } ?: "?"} EGP. Save what the ${moneyPrecise(p.amount)} EGP " +
+                        "went on below, or only correct the balance.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = onFixBalance, modifier = Modifier.heightIn(min = 48.dp)) { Text("Only fix the balance") }
+            }
+        }
         // The other half of a move between your own accounts is already saved: offer to turn it into the transfer.
         if (paired != null && d.mode != ReviewMode.TRANSFER && p.toAccount != null) {
             Column(
@@ -701,7 +737,12 @@ private fun entrySummary(e: Entry): String = listOf(
 /** "3 bank messages detected, 1 incoming". */
 private fun reviewSubtitle(pending: List<PendingSms>): String {
     if (pending.isEmpty()) return "All caught up"
+    val missing = pending.count { it.isMissing }
+    val messages = pending.size - missing
     val incoming = pending.count { it.incoming && !it.isTransfer }
-    val base = "${pending.size} bank message${if (pending.size == 1) "" else "s"} detected"
-    return if (incoming == 0) base else "$base, $incoming incoming"
+    return listOfNotNull(
+        if (messages == 0) null else "$messages bank message${if (messages == 1) "" else "s"} detected",
+        if (incoming == 0) null else "$incoming incoming",
+        if (missing == 0) null else "$missing missing expense${if (missing == 1) "" else "s"}",
+    ).joinToString(", ")
 }

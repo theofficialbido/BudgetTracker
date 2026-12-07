@@ -66,6 +66,13 @@ object ReviewLogic {
     fun isPairing(p: PendingSms, savedIds: Set<String>): Boolean =
         !p.isReversal && !p.isTransfer && p.toAccount != null && p.matchedExpenseId != null && p.matchedExpenseId in savedIds
 
+    /**
+     * Whether "Confirm all", a selection's Confirm or a swipe may save this item with the values it holds. Reversals and
+     * transfer pairings have their own buttons, and a missing-expense card needs a decision (what was it, or only fix the
+     * balance), so none of them is ever saved in passing.
+     */
+    fun quickConfirmable(p: PendingSms, savedIds: Set<String>): Boolean = !p.isReversal && !p.isMissing && !isPairing(p, savedIds)
+
     fun toConfirm(p: PendingSms, d: ReviewDraft): ReviewConfirm? {
         val v = d.value ?: return null
         if (!d.ready) return null

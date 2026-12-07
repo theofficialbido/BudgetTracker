@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.22
+
+The balance check first built as 1.17 on the phone-only line, brought onto this line (1.17 here is the new look).
+
+### Added
+- **Balances checked against the bank:** when a QNB, HSBC or Telda message says what the account holds now ("Available balance EGP 4,000", "رصيدك الحالي 1,500 جنيه"), the app compares that figure with its own balance for that account. Items still waiting in To review count as already saved, since the bank's figure includes them, and a waiting message you already typed in by hand isn't counted twice.
+  - **The bank says more:** the app raises that account's balance (its opening balance) to match, and a notification says by how much. Left to spend, being the accounts added up, goes up with it.
+  - **The bank says less:** Home shows "Did you forget an expense?" (a compact line, like "27 to review", that opens To review) and To review gets a card for the missing amount, marked with a warning sign. Open it to save what it went on, like any other expense, or tap **Only fix the balance** (also in the card's ⋮ menu) to lower the balance without adding spending, with Undo. If later messages show more money, the card shrinks or goes away before any raise.
+  - A missing-expense card is never saved in passing: swiping it left, "Confirm all" and a selection's Confirm leave it for you to decide. Swiping it right dismisses it. Like any other card, it is saved or fixed only once, however often it is tapped.
+  - Only messages from the last 30 minutes are compared, each account once per message, newest first, so looking back through the inbox never changes a balance. Gaps under 1 EGP are ignored. Cash isn't checked.
+- "3 bank messages detected, 1 missing expense" at the top of To review, and the Home count of messages to review leaves missing-expense cards out.
+
+### Changed
+- Database version 10: waiting items can store the balance the bank reported. Nothing existing changes, and an upgrade from 1.21 keeps all data.
+
 ## 1.21
 
 Fixes from the training log exported on 7 Dec (60 messages from QNB, HSBC and Telda).

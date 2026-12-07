@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -207,12 +208,26 @@ fun HomeScreen(
                 item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
                 item(key = "accounts") { AccountsRow(balances, onAccount, Side) }
 
-                if (pending.isNotEmpty()) {
+                // The bank said an account holds less than the app expected: an expense was probably never entered.
+                pending.filter { it.isMissing }.forEach { m ->
+                    item(key = "missing-${m.key}") {
+                        // Left to spend is the accounts added up, so until this is fixed it shows the gap as still there.
+                        NoticeRow(
+                            Icons.Rounded.Warning, MaterialTheme.colorScheme.error,
+                            title = "Did you forget an expense?",
+                            subtitle = "${m.account ?: m.sender} has ${moneyPrecise(m.amount)} EGP less than the app expected",
+                            onClick = onReview, modifier = Side,
+                        )
+                    }
+                }
+
+                val messages = pending.count { !it.isMissing }
+                if (messages > 0) {
                     item(key = "pending") {
                         NoticeRow(
                             Icons.Rounded.MarkEmailUnread, MaterialTheme.colorScheme.tertiary,
-                            title = "${pending.size} to review",
-                            subtitle = "Bank message${if (pending.size == 1) "" else "s"} waiting for you to confirm",
+                            title = "$messages to review",
+                            subtitle = "Bank message${if (messages == 1) "" else "s"} waiting for you to confirm",
                             onClick = onReview, modifier = Side,
                         )
                     }

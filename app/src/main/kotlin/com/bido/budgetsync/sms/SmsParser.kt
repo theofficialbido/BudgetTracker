@@ -5,7 +5,8 @@ package com.bido.budgetsync.sms
  * an expense. [ipn] marks an instant (IPN / InstaPay) transfer. For spending [merchant] is where the money went; for incoming
  * money it is who sent it, when the message says. [reversal] means an earlier transaction was taken back: it is never income,
  * it may cancel the matching spending. [sent] is money this account sent to someone (perhaps your own other account) and
- * [cash] a cash (ATM) withdrawal.
+ * [cash] a cash (ATM) withdrawal. [balance] is what the message says the account holds after it ("Available balance
+ * EGP 4,000"), when it says.
  */
 data class ParsedSms(
     val amount: Double,
@@ -15,6 +16,7 @@ data class ParsedSms(
     val reversal: Boolean = false,
     val sent: Boolean = false,
     val cash: Boolean = false,
+    val balance: Double? = null,
 )
 
 /**
@@ -34,6 +36,19 @@ object SmsParser {
      */
     private val amountBefore = Regex("""(?<![\d*\-xX#/.])$number\s*$currency(?![\p{L}])""", RegexOption.IGNORE_CASE)
     private val balanceHint = Regex("""(balance|available|avail|limit|رصيد|متاح)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "balance" / "Avl Bal" / "رصيد" (also inside "الرصيد" and "رصيدك"), followed only by filler words ("is now", "available",
+     * "الحالي") and the currency up to the figure. Any other word in between ("balance has been topped up with EGP 500") means
+     * the figure is not the balance. A credit "limit" is never read as a balance.
+     */
+    private val balanceWord = Regex("""(?:\b(?:balance|bal)\b|رصيد)""", RegexOption.IGNORE_CASE)
+    private val currencyWord = """(?<![\p{L}])$currency\.?(?![\p{L}])"""
+    private val balanceFiller =
+        """(?:[\s:=,.()]+|(?:is|now|of|your|the|available|avail|avl|current|new|remaining|ledger|after|transaction|txn|""" +
+            """المتاح|الحالي|المتبقي|الجديد|هو|بعد|العملية|ك)(?![\p{L}])|$currencyWord)"""
+    private val balanceTail = Regex("""^((?:$balanceFiller)*?)(-?)\s*$number(?:\s*($currencyWord))?""", RegexOption.IGNORE_CASE)
+    private val currencyAlone = Regex(currencyWord, RegexOption.IGNORE_CASE)
 
     private val otpEn = Regex("""\b(otp|one[- ]time|verification|passcode|password|cvv|pin|code)\b""", RegexOption.IGNORE_CASE)
     private val otpAr = listOf("رمز", "كود", "كلمة السر", "كلمة المرور", "التحقق")
@@ -171,12 +186,17 @@ object SmsParser {
             if (offerEn.containsMatchIn(text) || offerAr.any { it in text }) return no(Reason.OFFER)
             if (cardPaymentEn.containsMatchIn(text) || cardPaymentAr.any { it in text }) return no(Reason.CARD_PAYMENT)
             val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
-            return Verdict(ParsedSms(amount, payer.ifEmpty { findNote(text) }, incoming = true, ipn = ipn), Reason.INCOMING)
+            return Verdict(
+                ParsedSms(amount, payer.ifEmpty { findNote(text) }, incoming = true, ipn = ipn, balance = findBalance(text)),
+                Reason.INCOMING,
+            )
         }
         if (!spending) return no(Reason.NOT_MONEY)
         val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
         val cash = cashEn.containsMatchIn(text) || cashAr.any { it in text }
-        return Verdict(ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash), Reason.SPENDING)
+        return Verdict(
+            ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash, balance = findBalance(text)), Reason.SPENDING,
+        )
     }
 
     fun isOtp(body: String): Boolean {
@@ -196,6 +216,22 @@ object SmsParser {
             }
         )
         return sb.toString()
+    }
+
+    /**
+     * What the message says the account holds after it: "Available balance EGP 6,200.00", "Avl Bal: LE 5,000",
+     * "Your new balance is 950 EGP", "رصيدك الحالي 1,500 جنيه", "Balance: EGP -200" (overdrawn). The currency has to be next
+     * to the figure, so a date or a masked card number after "balance" is never read as one. Null when there is none.
+     */
+    fun findBalance(body: String): Double? {
+        val text = normalize(body)
+        for (w in balanceWord.findAll(text)) {
+            val m = balanceTail.find(text.substring(w.range.last + 1)) ?: continue
+            if (!currencyAlone.containsMatchIn(m.groupValues[1]) && m.groupValues[4].isEmpty()) continue
+            val v = m.groupValues[3].replace(",", "").toDoubleOrNull() ?: continue
+            return if (m.groupValues[2] == "-") -v else v
+        }
+        return null
     }
 
     private fun findAmount(text: String): Double? {

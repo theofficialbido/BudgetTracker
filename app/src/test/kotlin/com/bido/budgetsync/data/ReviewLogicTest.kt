@@ -77,6 +77,18 @@ class ReviewLogicTest {
         assertFalse(ReviewLogic.isPairing(p("r", 5.0, "X", 0, kind = PendingSms.KIND_REVERSAL).copy(toAccount = "HSBC", matchedExpenseId = "e1"), setOf("e1")))
     }
 
+    @Test fun missingExpensesReversalsAndPairingsAreNeverConfirmedInPassing() {
+        assertTrue(ReviewLogic.quickConfirmable(p("a", 5.0, "X", 0), emptySet()))
+        assertFalse(ReviewLogic.quickConfirmable(p("r", 5.0, "X", 0, kind = PendingSms.KIND_REVERSAL), emptySet()))
+        val missing = p("m", 120.0, "", 0, kind = PendingSms.KIND_MISSING).copy(account = "QNB", bankBalance = 880.0)
+        assertFalse(ReviewLogic.quickConfirmable(missing, emptySet()))
+        val pair = p("t", 5.0, "X", 0).copy(toAccount = "HSBC", matchedExpenseId = "e1")
+        assertFalse(ReviewLogic.quickConfirmable(pair, setOf("e1")))
+        // opened on its own, a missing card still saves as spending from its account, starting on Other
+        val c = ReviewLogic.toConfirm(missing, ReviewLogic.initialDraft(missing, missing.account, "Other"))
+        assertEquals(ReviewConfirm(missing, 120.0, "", "Other", "QNB", null), c)
+    }
+
     @Test fun summaryListsEachKind() {
         val s = p("a", 1.0, "", 0)
         val items = listOf(
