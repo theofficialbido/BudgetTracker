@@ -97,6 +97,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                         startAccount = p.account ?: vm.lastAccount(p.incoming),
                         onConfirm = { amount, desc, cat, account, to -> vm.confirmPending(p, amount, desc, cat, account, to) },
                         onTransferPair = { vm.acceptTransferPair(p) },
+                        onFixBalance = { vm.fixBalanceOnly(p) },
                         onDismiss = { vm.dismissPending(p) },
                         modifier = cardModifier,
                     )
@@ -118,6 +119,7 @@ private fun PendingCard(
     startAccount: String,
     onConfirm: (amount: Double, description: String, category: String, account: String?, toAccount: String?) -> Unit,
     onTransferPair: () -> Unit,
+    onFixBalance: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -160,7 +162,7 @@ private fun PendingCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(p.sender, fontWeight = FontWeight.SemiBold)
+                    Text(if (p.isMissing) "Missing from ${p.account ?: p.sender}" else p.sender, fontWeight = FontWeight.SemiBold)
                     Text(
                         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.receivedAt)),
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -170,6 +172,24 @@ private fun PendingCard(
                     (if (mode == Mode.INCOME) "+" else "") + moneyPrecise(p.amount), fontWeight = FontWeight.Bold, fontSize = 18.sp,
                     color = if (mode == Mode.EXPENSE) MaterialTheme.colorScheme.onSurface else accent,
                 )
+            }
+
+            // The bank said this account holds less than the app expected: an expense was probably never entered.
+            if (p.isMissing) {
+                val account = p.account ?: p.sender
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Did you forget an expense?", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "$account says it holds ${p.bankBalance?.let { moneyPrecise(it) } ?: "?"} EGP, but the app expected " +
+                            "${p.bankBalance?.let { moneyPrecise(it + p.amount) } ?: "?"} EGP. Save what the ${moneyPrecise(p.amount)} EGP " +
+                            "went on below, or only correct the balance.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = onFixBalance) { Text("Only fix the balance") }
+                }
             }
 
             // The other half of a move between your own accounts is already saved: offer to turn it into the transfer.
@@ -322,9 +342,14 @@ private fun entrySummary(e: Entry): String = listOf(
 /** "3 bank messages detected, 1 incoming". */
 private fun reviewSubtitle(pending: List<PendingSms>): String {
     if (pending.isEmpty()) return "All caught up"
+    val missing = pending.count { it.isMissing }
+    val messages = pending.size - missing
     val incoming = pending.count { it.incoming && !it.isTransfer }
-    val base = "${pending.size} bank message${if (pending.size == 1) "" else "s"} detected"
-    return if (incoming == 0) base else "$base, $incoming incoming"
+    return listOfNotNull(
+        if (messages == 0) null else "$messages bank message${if (messages == 1) "" else "s"} detected",
+        if (incoming == 0) null else "$incoming incoming",
+        if (missing == 0) null else "$missing missing expense${if (missing == 1) "" else "s"}",
+    ).joinToString(", ")
 }
 
 /** The starting description: who sent incoming money (and whether by IPN), "Cash withdrawal" for ATM cash, else the merchant. */

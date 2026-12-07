@@ -444,7 +444,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Expense(
                     date = date.toString(), category = saveAs, description = description, amount = amount,
                     account = account, toAccount = if (transfer) toAccount else null, place = p.merchant,
-                    source = if (p.sender == TeldaNotifications.SENDER) Expense.SOURCE_TELDA else Expense.SOURCE_SMS,
+                    source = when {
+                        p.isMissing -> Expense.SOURCE_MANUAL      // a forgotten expense you are entering now
+                        p.sender == TeldaNotifications.SENDER -> Expense.SOURCE_TELDA
+                        else -> Expense.SOURCE_SMS
+                    },
                 )
             )
             db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
@@ -488,6 +492,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshWidget()
         }
     }
+
+    /**
+     * A "missing expense" card's "Only fix the balance": nothing is added as spending, the account's opening balance goes
+     * down by the gap so the app matches what the bank said.
+     */
+    fun fixBalanceOnly(p: PendingSms) {
+        val account = Accounts.normalize(p.account) ?: return dismissPending(p)
+        viewModelScope.launch {
+            val b = Calc.balances(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now())
+                .first { it.name == account }
+            val before = AccountSetting(account, b.openingBalance, b.openingDay.toString())
+            db.accountDao().upsert(before.copy(openingBalance = b.openingBalance - p.amount))
+            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            say("$account balance lowered by ${moneyText(p.amount)} EGP") {
+                viewModelScope.launch {
+                    db.accountDao().upsert(before)
+                    db.pendingSmsDao().setStatus(p.key, PendingSms.PENDING)
+                }
+            }
+        }
+    }
+
+    private fun moneyText(v: Double) = java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
 
     fun dismissPending(p: PendingSms) {
         viewModelScope.launch {

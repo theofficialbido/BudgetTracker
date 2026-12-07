@@ -9,6 +9,8 @@ import androidx.room.PrimaryKey
  * confirm as income, a move between your own accounts ([KIND_TRANSFER]) or a reversal that may undo a saved expense
  * ([KIND_REVERSAL]). A reversal that took back an item still waiting is stored already dismissed, so the same message is
  * never handled twice. The message text itself is not stored, only a hash of it.
+ * [KIND_MISSING] is not a message but money missing from the app: the bank said an account holds less than the app expected,
+ * so an expense was probably never entered. Its [amount] is the gap and [bankBalance] what the bank said.
  */
 @Entity(tableName = "pending_sms")
 data class PendingSms(
@@ -37,9 +39,12 @@ data class PendingSms(
      * the other half of a transfer between your own accounts.
      */
     val matchedExpenseId: String? = null,
+    /** For [KIND_MISSING], the balance the bank reported for [account]. */
+    val bankBalance: Double? = null,
 ) {
     val isReversal get() = kind == KIND_REVERSAL
     val isTransfer get() = kind == KIND_TRANSFER
+    val isMissing get() = kind == KIND_MISSING
 
     companion object {
         const val PENDING = "PENDING"
@@ -49,6 +54,7 @@ data class PendingSms(
         const val KIND_NORMAL = ""
         const val KIND_TRANSFER = "TRANSFER"
         const val KIND_REVERSAL = "REVERSAL"
+        const val KIND_MISSING = "MISSING"
 
         /** The broadcast and the inbox record the same message a little apart; anything this close is one message. */
         const val SAME_MESSAGE_WINDOW_MS = 10 * 60 * 1000L

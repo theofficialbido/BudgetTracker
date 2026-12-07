@@ -112,6 +112,11 @@ class Prefs(context: Context) {
         senderAccounts = if (account == null) rest else rest + (sender.trim() to account)
     }
 
+    /** When the newest message whose balance was compared with [account]'s was received; older ones are not compared again. */
+    fun balanceCheckedAt(account: String): Long = sp.getLong("balanceCheckedAt.$account", 0L)
+
+    fun setBalanceCheckedAt(account: String, at: Long) = sp.edit().putLong("balanceCheckedAt.$account", at).apply()
+
     /** The account last used for spending and for income, offered first next time (Cash and QNB until then). */
     var lastExpenseAccount: String
         get() = Accounts.normalize(sp.getString("lastExpenseAccount", null)) ?: Accounts.firstDefault(income = false)

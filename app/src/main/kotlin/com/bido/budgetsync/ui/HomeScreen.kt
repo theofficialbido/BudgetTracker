@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -176,12 +177,32 @@ fun HomeScreen(
                     }
                 }
 
-                if (pending.isNotEmpty()) {
+                // The bank said an account holds less than the app expected: an expense was probably never entered.
+                pending.filter { it.isMissing }.forEach { m ->
+                    item(key = "missing-${m.key}") {
+                        NoticeCard(Icons.Default.Warning, MaterialTheme.colorScheme.error, Side.clickable(onClick = onReview)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Did you forget an expense?", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${m.account ?: m.sender} has ${moneyPrecise(m.amount)} EGP less than the app expected" +
+                                            (m.bankBalance?.let { " (the bank says ${moneyPrecise(it)} EGP)." } ?: "."),
+                                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(onClick = onReview) { Text("Fix") }
+                            }
+                        }
+                    }
+                }
+
+                val messages = pending.count { !it.isMissing }
+                if (messages > 0) {
                     item(key = "pending") {
                         NoticeCard(Icons.Default.Sms, MaterialTheme.colorScheme.tertiary, Side.clickable(onClick = onReview)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("${pending.size} bank message${if (pending.size == 1) "" else "s"} to review", fontWeight = FontWeight.SemiBold)
+                                    Text("$messages bank message${if (messages == 1) "" else "s"} to review", fontWeight = FontWeight.SemiBold)
                                     Text("Detected from SMS, waiting for you to confirm.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 TextButton(onClick = onReview) { Text("Review") }

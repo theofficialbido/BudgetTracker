@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17
+
+### Added
+- **Balances checked against the bank:** when a QNB, HSBC or Telda message says what the account holds now ("Available balance EGP 4,000", "رصيدك الحالي 1,500 جنيه"), the app compares that figure with its own balance for that account. Items still waiting in To review count as already saved, since the bank's figure includes them, and a waiting message you already typed in by hand isn't counted twice.
+  - **The bank says more:** the app raises that account's balance (its opening balance) to match, and a notification says by how much.
+  - **The bank says less:** Home shows "Did you forget an expense?" and To review gets a card for the missing amount. Save what it went on, like any other expense, or tap **Only fix the balance** to lower the balance without adding spending (with Undo). If later messages show more money, the card shrinks or goes away before any raise.
+  - Only messages from the last 30 minutes are compared, each account once per message, newest first, so looking back through the inbox never changes a balance. Gaps under 1 EGP are ignored. Cash isn't checked.
+
 ## 1.16
 
 ### Added

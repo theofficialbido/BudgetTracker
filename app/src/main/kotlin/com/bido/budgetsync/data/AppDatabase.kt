@@ -120,6 +120,10 @@ abstract class PendingSmsDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insert(sms: PendingSms): Long
 
+    /** Everything still waiting, once (for checking a balance the bank reported). */
+    @Query("SELECT * FROM pending_sms WHERE status = 'PENDING'")
+    abstract suspend fun pendingNow(): List<PendingSms>
+
     /** Check and insert in one transaction so the receiver and an inbox scan running together cannot both add the message. */
     @Transaction
     open suspend fun insertIfNew(sms: PendingSms): Boolean {
@@ -201,7 +205,7 @@ interface AccountDao {
         Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class,
         AccountSetting::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -224,6 +228,13 @@ abstract class AppDatabase : RoomDatabase() {
             val today = java.time.LocalDate.now().toString()
             Accounts.ALL.forEach { name ->
                 db.execSQL("INSERT OR IGNORE INTO accounts (name, openingBalance, openingDay) VALUES (?, 0, ?)", arrayOf<Any>(name, today))
+            }
+        }
+
+        /** Lets a waiting card say what balance the bank reported (for "an expense is missing"); nothing existing changes. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN bankBalance REAL")
             }
         }
 
@@ -355,7 +366,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                        MIGRATION_8_9,
+                        MIGRATION_8_9, MIGRATION_9_10,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db)

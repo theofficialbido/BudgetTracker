@@ -1,12 +1,18 @@
 package com.bido.budgetsync.sms
 
 import android.content.Context
+import com.bido.budgetsync.data.AccountSetting
 import com.bido.budgetsync.data.Accounts
 import com.bido.budgetsync.data.Alerts
 import com.bido.budgetsync.data.AppDatabase
+import com.bido.budgetsync.data.Calc
 import com.bido.budgetsync.data.PendingSms
+import com.bido.budgetsync.data.Prefs
 import com.bido.budgetsync.data.TrainingLog
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * What happens to a bank SMS or Telda notification once it has been read, the same for both:
@@ -15,7 +21,9 @@ import java.math.BigDecimal
  * - money sent from QNB and money arriving on HSBC or Telda with the same amount become one transfer card, or a card that
  *   offers to turn the half already saved into a transfer;
  * - a reversal takes back the matching item still waiting (and says so in a notification), or asks whether to delete the
- *   matching saved expense, or is only logged.
+ *   matching saved expense, or is only logged;
+ * - a balance in a fresh QNB, HSBC or Telda message is compared with the app's ([BalanceCheck]): more raises the app's
+ *   balance, less leaves a "missing expense" card in To review.
  * The same message seen twice (broadcast and inbox scan, or a notification reposted) is recognised and handled once.
  */
 object MessageIntake {
@@ -52,6 +60,68 @@ object MessageIntake {
         val stored = if (fresh) item else dao.findSame(sender, hash, at)
         TrainingLog.record(context, source, logSender, text, at, hash, verdict, stored, channel)
         if (fresh && !cashOut) pairTransfer(context, item)
+        if (fresh && parsed.balance != null) runCatching { checkBalance(context, account, parsed.balance, at) }
+    }
+
+    private val balanceLock = Mutex()
+
+    /**
+     * The message said what [rawAccount] holds now ([bank]). If that is more than the app expects, the account's opening
+     * balance goes up by the difference (and a notification says so); if it is less, a "missing expense" card waits in To
+     * review. Only for QNB, HSBC and Telda, only for a recent message, and only once per message, newest first.
+     */
+    private suspend fun checkBalance(context: Context, rawAccount: String?, bank: Double, at: Long) {
+        val account = Accounts.normalize(rawAccount)?.takeIf { it in BalanceCheck.ACCOUNTS } ?: return
+        if (!BalanceCheck.fresh(at, System.currentTimeMillis())) return
+        balanceLock.withLock {
+            val prefs = Prefs(context)
+            if (at <= prefs.balanceCheckedAt(account)) return
+            prefs.setBalanceCheckedAt(account, at)
+            val db = AppDatabase.get(context)
+            val expenses = db.expenseDao().allNow()
+            val now = Calc.balances(Calc.entries(expenses), db.accountDao().allNow(), LocalDate.now()).first { it.name == account }
+            val dao = db.pendingSmsDao()
+            val waiting = dao.pendingNow()
+            val expected = now.balance + BalanceCheck.waitingEffect(account, waiting, expenses)
+            // one "missing expense" card per account, kept up to date
+            val missing = waiting.filter { it.isMissing && Accounts.normalize(it.account) == account }.sortedByDescending { it.receivedAt }
+            when (val r = BalanceCheck.compare(bank, expected)) {
+                is BalanceCheck.Result.Raise -> {
+                    // money the app thought was missing turned up after all: shrink those cards before raising the balance
+                    var left = cents(r.by)
+                    for (m in missing) {
+                        if (left <= 0) break
+                        val c = cents(m.amount)
+                        if (c <= left) dao.setStatus(m.key, PendingSms.DISMISSED)
+                        else dao.update(m.copy(amount = (c - left) / 100.0, bankBalance = bank))
+                        left -= minOf(c, left)
+                    }
+                    if (left > 0) {
+                        val by = left / 100.0
+                        db.accountDao().upsert(AccountSetting(account, now.openingBalance + by, now.openingDay.toString()))
+                        Alerts.note(
+                            context, "balance-$account".hashCode(), "$account balance raised",
+                            "$account says ${amountText(bank)} EGP, so the app's balance went up by ${amountText(by)} EGP to match",
+                        )
+                    }
+                }
+                is BalanceCheck.Result.Missing -> {
+                    val open = missing.firstOrNull()
+                    if (open != null) {
+                        dao.update(open.copy(amount = (cents(open.amount) + cents(r.amount)) / 100.0, bankBalance = bank, receivedAt = at))
+                    } else {
+                        val key = "${PendingSms.KIND_MISSING}|$account|$at"
+                        dao.insertIfNew(
+                            PendingSms(
+                                key, account, r.amount, "", at, bodyHash = key.hashCode(), kind = PendingSms.KIND_MISSING,
+                                account = account, bankBalance = bank,
+                            )
+                        )
+                    }
+                }
+                BalanceCheck.Result.Same -> {}
+            }
+        }
     }
 
     /** Money from QNB that turns up on HSBC or Telda is one transfer, not spending plus income. */
