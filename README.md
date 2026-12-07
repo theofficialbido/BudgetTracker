@@ -1,44 +1,130 @@
-# Budget Tracker
+# BudgetSync
 
-An Android expense and income tracker. Everything is stored on the phone: entries, accounts, plans, categories and which days each month covers. It needs no laptop and no spreadsheet to work.
+A private, on-device budget tracker for Android that reads your bank messages, so logging spending takes a tap instead of a spreadsheet.
 
-BaseCamp, the Windows app that also serves the ToDo app, is used for two things: delivering new builds of this app (Settings, App updates) and receiving a read-only copy of the budget, so Claude can answer questions about it on the laptop. The copy goes one way only: the phone stays the single source of truth and BaseCamp only sends back a receipt. It is sent about 10 seconds after any change, when the app opens and every hour, whenever BaseCamp is reachable (switch: Settings, BaseCamp, Send my budget to BaseCamp; on by default). The format is `docs/sync-contract-v2.md`.
+![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84)
+![Version](https://img.shields.io/badge/version-1.22-blue)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
+![Data](https://img.shields.io/badge/data-stays%20on%20device-2E7D32)
 
-- `app/`: the Android app (Kotlin, Jetpack Compose, Room, WorkManager).
+## Overview
 
-## What it does
+BudgetSync keeps your whole budget on your phone: entries, accounts, plans, categories and the dates each month covers. It needs no account, no cloud service and no spreadsheet. Home shows one number, what is left to spend across all your accounts, with a safe daily amount and a forecast of where the month is heading.
 
-- Log expenses and income in a couple of taps, with quick-add chips for what you repeat.
-- Totals, statuses, daily allowance and forecast are worked out on the phone.
-- Edit or delete any entry, add your own categories, change any category's name and emoji, set a plan per category, see where each category's money went, and browse past months.
-- **Left to spend:** the total of your four accounts, the same figure as the four tiles under it added together (opening balance plus every entry from the opening day). It is not a monthly balance and nothing carries over from month to month, so there is no month-end decision. The daily allowance, the forecast, the widget, the Jarvis assistant and the BaseCamp copy all use this total. "0 in, 21 out" and the spent-against-planned bar stay monthly. History shows what the accounts held at the end of each month ("—" before the earliest opening day).
-- **Month dates:** a month can start early (e.g. October from 25 September) or end early (October on the 27th, so November starts on the 28th). The month keeps its name and its statistics; only the days it covers change. Use the calendar button on Home.
-- **Accounts:** QNB (the main account that funds the others), HSBC, Telda and Cash. Every entry says which account it was paid from or arrived in, and Home shows each balance (opening balance plus everything from its opening day; set both in Settings, Accounts, or by tapping an account). Moving money between your own accounts is a **transfer** ("QNB → HSBC"): it changes the two balances and is never counted as spending or income. Each account has an icon and colour you can change (tap its icon on the account screen, or Settings, Accounts), shown wherever the account appears.
-- Bank SMS detection with a review screen and Telda notification reading (spending, plus incoming money such as IPN transfers, which is saved as income), a training log of the messages read that can be exported as a zip from Settings, a home-screen widget, launcher shortcuts, optional alerts and an evening reminder. Each SMS sender is tied to an account; a cash withdrawal from QNB is offered as a transfer to Cash, and money sent from QNB that arrives on HSBC or Telda becomes one transfer.
-- **Reversals:** a bank SMS or Telda notification saying a transaction was reversed is never income. It takes the matching item out of To review, or asks whether to delete the matching saved expense.
+When you allow it, BudgetSync reads the SMS your bank sends and the payment notifications of supported apps, and turns each one into a card in To review: amount, place, account and a suggested category, ready to confirm with a swipe. Transfers between your own accounts, cash withdrawals and reversed transactions are recognised, so they never inflate your spending or income.
 
-## Moving off Budget.xlsx
+## Key features
 
-Earlier versions kept a copy of `Budget.xlsx` through BaseCamp. From 1.13 the workbook is no longer used. On the first launch after updating, the app imports the last cached copy (entries, income, plans, extra categories and month decisions, which are kept but no longer used) into its own database, once, so history is kept. `Budget.xlsx` itself is never touched.
+- **Know what you can spend today.** Left to spend is the sum of your account balances, and BudgetSync spreads it over the days left in the month as a safe daily amount, with a forecast that warns you before a category goes over plan.
+- **Your accounts, your way.** Start with "Main account" and "Cash", then rename, add, reorder or remove accounts. Mark any one as the main account, give each a default category, an icon, a colour, an emoji, a photo or its bank app's icon.
+- **Bank messages become entries.** Spending, incoming transfers, salary and refunds from the senders you choose wait in To review with the merchant cleaned up and a category suggested from your history.
+- **Card numbers map to accounts.** The last digits in a message ("card ending 1234") can be linked to an account once, in Settings or when you first confirm a message, and every later message from that card lands in the right place.
+- **Transfers stay out of your totals.** Money moved between your own accounts, including cash withdrawals and the two halves of a transfer seen in two different messages, is recorded once as a transfer.
+- **Balances checked against the bank.** When a bank message states your available balance, BudgetSync compares it with its own figure and points out a possibly forgotten expense.
+- **Plans and categories that fit you.** A clean default set of categories, any number of your own, a plan per category, emoji, drag-to-reorder, and OK / WATCH / OVER statuses.
+- **Flexible months.** A month can start or end early, for example to follow a payday, without losing its name or statistics.
+- **Quick to use.** Quick-add chips for what you repeat, a home-screen widget, launcher shortcuts, an evening reminder and optional category alerts.
+- **History at a glance.** Six months of spending and income, month-to-month comparison and a breakdown by category.
+- **Looks the way you like.** Light, dark or system mode, eight colour themes, a custom theme and wallpaper colours on Android 12 and later.
 
-## Build
+## Screenshots
 
-Needs JDK 17 and the Android SDK (platform 35). Set `sdk.dir` in `local.properties`.
+Screenshots will be added with the first published release.
+
+## Download and install
+
+Get the latest APK from the [Releases page](../../releases/latest).
+
+BudgetSync needs **Android 8.0 (API 26) or later**.
+
+1. On your phone, download `app-release.apk` from the latest release.
+2. Open the file. If Android asks, allow your browser or file manager to install unknown apps (Settings, Apps, Special app access, Install unknown apps).
+3. Tap Install, then Open.
+4. A newer release installs over the old one and keeps your data, as long as both are signed with the same key.
+
+## Getting started
+
+1. Open BudgetSync. It starts with two accounts, "Main account" and "Cash", and a default set of categories.
+2. Go to **Settings, Accounts** to rename your accounts or add more (for example one per bank card), choose the main account, and set a default category for each if you like.
+3. Tap an account on Home to set its **opening balance** and the day it applies from. Left to spend becomes accurate from that point.
+4. To read bank messages, open **Settings, Bank SMS and Telda**, allow SMS access, tick the senders that are your banks and pick the account each one belongs to.
+5. If your bank or wallet sends app notifications instead, switch on reading them in the same section and allow Notification access when Android asks.
+6. Review new items in **To review** on Home: swipe left to save a card as suggested, swipe right to dismiss it, or tap it to change the amount, category or account first. The first time a message mentions a card or account number, confirming it links that number to the chosen account.
+7. Set a plan for each category from Home, then add the widget to your home screen if you want the daily amount at a glance.
+
+### Supported banks
+
+The message reader understands the usual English and Arabic wording of Egyptian bank and wallet messages, including purchases, ATM withdrawals, InstaPay / IPN transfers sent and received, salary and deposits, refunds, reversals and available-balance lines. Formats tested with sample messages include:
+
+- QNB (SMS)
+- HSBC Egypt (SMS)
+- Telda (app notifications)
+- Other Egyptian banks that use similar English or Arabic wording
+
+Amounts are shown in EGP. One-time codes and declined or failed payments are ignored.
+
+## Privacy and permissions
+
+Everything is stored on the phone in a local database. BudgetSync has no account, no analytics and no cloud backend, and Android backup of its data is turned off. Nothing leaves the phone unless you pair it with BaseCamp on your own network.
+
+| Permission | Why it is needed |
+| --- | --- |
+| `READ_SMS`, `RECEIVE_SMS` | Read new and recent messages from the bank senders you tick, to offer them in To review. Optional; other senders are ignored. |
+| Notification access (`NotificationListenerService`) | Read payment notifications from supported wallet apps such as Telda. Optional; every other app's notifications are ignored. |
+| `POST_NOTIFICATIONS` | The evening reminder, category alerts, balance-check notices and update notices. |
+| `RECEIVE_BOOT_COMPLETED` | Set the evening reminder again after a restart or an app update. |
+| `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Find and talk to BaseCamp on your local network (mDNS discovery and signed requests). Only used once you pair with BaseCamp. |
+| `REQUEST_INSTALL_PACKAGES` | Install an update downloaded from your own BaseCamp, after Android asks you. |
+| Launcher app visibility (`<queries>`) | List installed apps so you can use a bank app's icon as an account's icon. |
+
+The optional message log (Settings, Data and privacy, Message log) is off by default. When switched on, it keeps the messages read and what was made of them on the phone, with one-time-code digits masked, so you can export it and report a message the app misread.
+
+## Works great with
+
+- **BaseCamp**, a companion desktop app on the same local network. BudgetSync can send it a read-only copy of your budget (about 10 seconds after a change, when the app opens and every hour) and receive app updates from it. Requests are signed with a pairing code shown in BaseCamp, and the code itself is never sent. The format is described in [docs/sync-contract-v2.md](docs/sync-contract-v2.md). Pair in Settings, Sync and updates.
+- **Jarvis**, an Android assistant app. When both apps are signed with the same key, Jarvis can list your categories, accounts and recent entries, read a month summary and add an expense, through a content provider protected by the signature permission `app.budgetsync.permission.ASSISTANT` (authority `app.budgetsync.assistant`).
+
+Both are optional. BudgetSync works fully on its own.
+
+## Roadmap
+
+- A currency setting for budgets outside Egypt
+- Export and import of entries as CSV
+- Backup and restore to a file
+- More bank and wallet message formats
+- Recurring entries for rent and subscriptions
+- Arabic interface
+
+## Build from source
+
+Requirements: JDK 17 and the Android SDK (platform 35). Point Gradle at the SDK with `sdk.dir` in `local.properties` or the `ANDROID_HOME` environment variable.
 
 ```
-gradlew :app:testDebugUnitTest
-gradlew :app:assembleDebug
+./gradlew testDebugUnitTest
+./gradlew assembleRelease
 ```
 
-## Updating the phone app without losing data
+The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
-Android installs a new APK over the old app, keeping all its data, only if the package name and signing key are the same and the build number is higher. Every build is signed with the debug keystore (`%USERPROFILE%\.android\debug.keystore`, keep a backup) and gets a build number from the clock, so each build is newer than the last.
+### Release signing
 
-1. Build and publish: `gradlew :app:publishUpdate` (copies the APK and `version.json` to `%LOCALAPPDATA%\BudgetSync\update`, where BaseCamp serves them).
-2. On the phone, with BaseCamp reachable: Settings, App updates, Check for update, then Download and install. The first time, Android asks to allow installs from this app.
+Release builds are signed with your own key when these four values are set, as environment variables or Gradle properties (for example in `~/.gradle/gradle.properties`):
 
-BaseCamp serves `GET /api/budget/app/version` and `GET /api/budget/app/apk`, and takes the budget copy at `POST /api/budget/sync`. The app also probes `GET /api/budget/state` to confirm an address is BaseCamp. Every request is signed with the pairing code (HMAC-SHA256 over method, path, time, a one-time nonce and the body; the code itself is never sent), and BaseCamp's reply carries a proof that it knows the code too. The signer is `app/src/main/kotlin/com/bido/budgetsync/data/RequestSigner.kt`, kept identical in BaseCamp and ToDo.
+| Name | Value |
+| --- | --- |
+| `RELEASE_STORE_FILE` | Path to the keystore (`.jks` or `.keystore`) |
+| `RELEASE_STORE_PASSWORD` | Keystore password |
+| `RELEASE_KEY_ALIAS` | Key alias |
+| `RELEASE_KEY_PASSWORD` | Key password |
 
-## Pairing (updates and the budget copy)
+Without them, the release build falls back to the local debug key, which is fine for trying the app but not for publishing. Keep your keystore and its passwords out of the repository; `.gitignore` already excludes keystores, APKs and `signing.env`.
 
-In BaseCamp, Settings shows the address, port and the pairing code. Enter the code in this app's Settings, under BaseCamp.
+To serve builds through BaseCamp, `./gradlew publishUpdate` builds the release APK and copies it with a `version.json` to BaseCamp's update folder on Windows.
+
+### Tech stack
+
+Kotlin, Jetpack Compose with Material 3, Room, WorkManager, Android App Widgets, NotificationListenerService, mDNS (NsdManager) and HMAC-SHA256 request signing.
+
+## Support
+
+Found a bug or a bank message that is read wrongly? Open an issue on GitHub. For a misread message, include the text with personal details (names, card and account numbers, balances) replaced.
