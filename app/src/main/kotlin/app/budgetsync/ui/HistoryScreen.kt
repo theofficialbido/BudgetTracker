@@ -74,7 +74,7 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val points = remember(entries, custom, now, plans, bounds, accounts) { Calc.history(entries, custom, now, 6, plans, bounds, accounts) }
     val current = remember(entries, custom, selected, plans, bounds) { Calc.summarize(entries, custom, selected, plans, bounds) }
     val previous = remember(entries, custom, selected, plans, bounds) { Calc.summarize(entries, custom, selected.minusMonths(1), plans, bounds) }
-    // what the four accounts held at the end of the selected month, or null for a month before any opening day
+    // what the accounts held at the end of the selected month, or null for a month before any opening day
     val leftAtEnd = remember(entries, accounts, selected, bounds) { Calc.totalAsOf(entries, accounts, bounds.end(selected)) }
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }

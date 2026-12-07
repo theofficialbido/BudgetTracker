@@ -97,9 +97,9 @@ class SmsParserTest {
         assertTrue(p.ipn)
     }
 
-    @Test fun myBanksIpnReceivedMessage() {
-        // the exact wording of the bank's incoming-transfer SMS; it names no sender
-        val body = "IPN transfer received with amount of EGP 500.00 on 3164 on 28/11 at 08:49 PM. Ref# a43968c1. For more details call 16607."
+    @Test fun bankIpnReceivedMessage() {
+        // a bank's incoming-transfer wording (synthetic values); it names no sender
+        val body = "IPN transfer received with amount of EGP 500.00 on 0000 on 01/01 at 08:00 PM. Ref# 0000aaaa. For more details call 19999."
         val p = incoming(body)
         assertEquals(500.0, p.amount, 0.001)
         assertEquals("", p.merchant)
@@ -108,9 +108,9 @@ class SmsParserTest {
         assertEquals(1250.75, incoming(body.replace("500.00", "1,250.75")).amount, 0.001)
     }
 
-    @Test fun myBanksIpnSentMessageIsSpending() {
-        // the exact wording of the bank's outgoing-transfer SMS: it names no one, only the card it left ("from 3164")
-        val body = "IPN transfer sent with amount of EGP 50.00 from 3164 on 30/11 at 01:33 AM. Ref# 690d988f. For more details call 16607."
+    @Test fun bankIpnSentMessageIsSpending() {
+        // a bank's outgoing-transfer wording (synthetic values): it names no one, only the card it left ("from 0000")
+        val body = "IPN transfer sent with amount of EGP 50.00 from 0000 on 01/01 at 01:00 AM. Ref# 0000bbbb. For more details call 19999."
         for (income in listOf(true, false)) {
             val v = SmsParser.analyze(body, includeIncoming = income)
             assertEquals(SmsParser.Reason.SPENDING, v.reason)
@@ -120,6 +120,7 @@ class SmsParserTest {
             assertTrue(p.ipn)
             assertTrue(p.sent)
             assertEquals("", p.merchant)
+            assertEquals("0000", p.cardRef)
         }
         assertEquals(950.0, SmsParser.parse(body.replace("50.00", "950.00"))!!.amount, 0.001)
     }
@@ -132,9 +133,9 @@ class SmsParserTest {
     }
 
     @Test fun ipnNamingTheSenderIsIncomingEvenWithoutACreditWord() {
-        val p = incoming("IPN EGP 750 from MOHAMED HASSAN, ref 5521")
+        val p = incoming("IPN EGP 750 from SAMPLE PAYER, ref 5521")
         assertEquals(750.0, p.amount, 0.001)
-        assertEquals("MOHAMED HASSAN", p.merchant)
+        assertEquals("SAMPLE PAYER", p.merchant)
     }
 
     @Test fun sentYouIsIncoming() {
@@ -276,8 +277,8 @@ class SmsParserTest {
     @Test fun reasonsExplainEachDecision() {
         fun r(body: String, income: Boolean = true) = SmsParser.analyze(body, includeIncoming = income).reason
         assertEquals(SmsParser.Reason.SPENDING, r("Purchase of EGP 250.50 at CARREFOUR MAADI"))
-        assertEquals(SmsParser.Reason.INCOMING, r("IPN transfer received with amount of EGP 500.00 on 3164 on 28/11 at 08:49 PM."))
-        assertEquals(SmsParser.Reason.INCOMING_OFF, r("IPN transfer received with amount of EGP 500.00 on 3164", income = false))
+        assertEquals(SmsParser.Reason.INCOMING, r("IPN transfer received with amount of EGP 500.00 on 0000 on 01/01 at 08:00 PM."))
+        assertEquals(SmsParser.Reason.INCOMING_OFF, r("IPN transfer received with amount of EGP 500.00 on 0000", income = false))
         assertEquals(SmsParser.Reason.OTP, r("Your OTP is 123456 for purchase of EGP 100"))
         assertEquals(SmsParser.Reason.FAILED, r("Purchase of EGP 500 at Zara was declined"))
         assertEquals(SmsParser.Reason.OFFER, r("Get 10% cashback up to EGP 100 on your card purchases"))
@@ -287,31 +288,32 @@ class SmsParserTest {
         assertEquals(SmsParser.Reason.NOT_MONEY, r("Hello, how are you?"))
     }
 
-    // Wordings from the training log (Dec 2026), with names and card/account digits replaced
+    // Wordings of supported banks and wallets, with invented merchants, names, numbers and amounts
 
     private fun verdict(body: String, app: Boolean = false) = SmsParser.analyze(body, includeIncoming = true, fromMoneyApp = app)
 
     @Test fun qnbCardPurchase() {
         val p = ok(
-            "Your Debit Card **1234 had a Successful transaction of EGP 185.00 @PAYMOB*COFFEE CAKE C,your available " +
-                "bal.EGP450.67 for lost/stolen card call 16607"
+            "Your Debit Card **1234 had a Successful transaction of EGP 185.00 @PAYMOB*SAMPLE CAFE,your available " +
+                "bal.EGP400.00 for lost/stolen card call 19999"
         )
         assertEquals(185.0, p.amount, 0.001)
-        assertEquals("PAYMOB*COFFEE CAKE C", p.merchant)
+        assertEquals("PAYMOB*SAMPLE CAFE", p.merchant)
+        assertEquals("1234", p.cardRef)
         assertFalse(p.incoming)
     }
 
     @Test fun qnbMerchantPaddingCollapses() {
         val p = ok(
-            "Your Debit Card **1234 had a Successful transaction of EGP 3000.00 @ALXB                  CA,your available " +
-                "bal.EGP235.67 for lost/stolen card call 16607"
+            "Your Debit Card **1234 had a Successful transaction of EGP 3000.00 @SAMPLE                  CA,your available " +
+                "bal.EGP200.00 for lost/stolen card call 19999"
         )
         assertEquals(3000.0, p.amount, 0.001)
-        assertEquals("ALXB CA", p.merchant)
+        assertEquals("SAMPLE CA", p.merchant)
     }
 
     @Test fun qnbIpnReceivedNamesNoOne() {
-        val v = verdict("IPN transfer received with amount of EGP 3000.00 on 5678 on 24/11 at 09:57 AM. Ref# 1854994b. For more details call 16607.")
+        val v = verdict("IPN transfer received with amount of EGP 3000.00 on 5678 on 02/01 at 09:00 AM. Ref# 0000cccc. For more details call 19999.")
         assertEquals(SmsParser.Reason.INCOMING, v.reason)
         assertEquals(3000.0, v.parsed!!.amount, 0.001)
         assertTrue(v.parsed!!.ipn)
@@ -319,28 +321,30 @@ class SmsParserTest {
     }
 
     @Test fun qnbCardReversal() {
-        val p = reversal("Your transaction with Debit Card **1234 @Vodafone Top Up APP with EGP 322.00 has been reversed")
-        assertEquals(322.0, p.amount, 0.001)
-        assertEquals("Vodafone Top Up APP", p.merchant)
+        val p = reversal("Your transaction with Debit Card **1234 @Sample Top Up APP with EGP 320.00 has been reversed")
+        assertEquals(320.0, p.amount, 0.001)
+        assertEquals("Sample Top Up APP", p.merchant)
     }
 
     @Test fun hsbcIpnInwardNamesPayer() {
         val p = incoming(
-            "Your HSBC Account ********9999 was credited with IPN inward transfer for EGP 2,400.00 on 02-12-2026 22:20 from " +
-                "AHMED ALI HASSAN with reference 1b9c2c49. For further details, please contact HSBC call centre"
+            "Your HSBC Account ********9999 was credited with IPN inward transfer for EGP 2,400.00 on 02-01-2026 20:00 from " +
+                "SAMPLE NAME with reference 0000dddd. For further details, please contact HSBC call centre"
         )
         assertEquals(2400.0, p.amount, 0.001)
-        assertEquals("AHMED ALI HASSAN", p.merchant)
+        assertEquals("SAMPLE NAME", p.merchant)
         assertTrue(p.ipn)
+        assertEquals("9999", p.cardRef)
     }
 
     @Test fun hsbcPurchaseIgnoresMaskedAccountAndFindsMerchant() {
         // the tail of the masked account ("-678 EGP") used to be read as the amount
-        val body = "From HSBC: 06DEC26 CHILLOUT NEW CAPITAL Purchase from 012-345***-678 EGP 295.00- Your available balance is EGP 2,245.06"
+        val body = "From HSBC: 01JAN26 SAMPLE MARKET Purchase from 000-000***-678 EGP 295.00- Your available balance is EGP 2,000.00"
         val v = SmsParser.analyze(body, includeIncoming = true)
         assertEquals(SmsParser.Reason.SPENDING, v.reason)
         assertEquals(295.0, v.parsed!!.amount, 0.001)
-        assertEquals("CHILLOUT NEW CAPITAL", v.parsed!!.merchant)
+        assertEquals("SAMPLE MARKET", v.parsed!!.merchant)
+        assertEquals("678", v.parsed!!.cardRef)
         assertFalse(v.parsed!!.incoming)
     }
 
@@ -361,26 +365,26 @@ class SmsParserTest {
         assertEquals(3200.0, received.parsed!!.amount, 0.001)
         assertTrue(received.parsed!!.ipn)
 
-        val spent = verdict("You spent EGP 105 at Kashier Educatio\nBalance: EGP 3,101.01", app = true).parsed!!
+        val spent = verdict("You spent EGP 105 at Kashier Sample Sch\nBalance: EGP 3,000.00", app = true).parsed!!
         assertEquals(105.0, spent.amount, 0.001)
-        assertEquals("Kashier Educatio", spent.merchant)
+        assertEquals("Kashier Sample Sch", spent.merchant)
         assertFalse(spent.incoming)
 
-        val gift = verdict("Sent you EGP 100 for \"Spotify sub.(sep,oct,nov,dec)\"", app = true).parsed!!
+        val gift = verdict("Sent you EGP 100 for \"Monthly sub.\"", app = true).parsed!!
         assertTrue(gift.incoming)
         assertEquals(100.0, gift.amount, 0.001)
-        assertEquals("the note is kept when no one is named", "Spotify sub.(sep,oct,nov,dec)", gift.merchant)
+        assertEquals("the note is kept when no one is named", "Monthly sub.", gift.merchant)
         assertEquals("@sara", app("You received EGP 500 from @sara for \"dinner\"")!!.merchant)
     }
 
     @Test fun teldaPotMovesAreNotMoney() {
         for (body in listOf(
-            "Your transfer from Main Account to Zeit space was successful",
-            "Your transfer from Zeit space to Main Account was successful",
+            "Your transfer from Main Account to Savings space was successful",
+            "Your transfer from Savings space to Main Account was successful",
             "Your transfer of EGP 500 from Main Account to Rainy Day space was successful",
         )) assertEquals(body, SmsParser.Reason.NOT_MONEY, verdict(body, app = true).reason)
         // the same words from a bank are about a real transfer
-        assertEquals(SmsParser.Reason.SPENDING, verdict("Transfer of EGP 500 to AHMED ALI was successful").reason)
+        assertEquals(SmsParser.Reason.SPENDING, verdict("Transfer of EGP 500 to SAMPLE NAME was successful").reason)
     }
 
     @Test fun failedPinIsAFailureNotAnOtp() {
@@ -388,5 +392,24 @@ class SmsParserTest {
             SmsParser.Reason.FAILED, verdict("Your cash withdrawal of EGP 500 has failed due to incorrect PIN", app = true).reason,
         )
         assertEquals(SmsParser.Reason.OTP, verdict("Your OTP for a payment of EGP 300 is 4821").reason)
+    }
+
+    // Which card or account a message is about
+
+    @Test fun cardRefIsTheLastDigitsOfYourCardOrAccount() {
+        assertEquals("1234", SmsParser.findCardRef("Purchase of EGP 250 at SAMPLE MARKET with card ending 1234"))
+        assertEquals("4321", SmsParser.findCardRef("Your Debit Card **4321 had a Successful transaction of EGP 10.00"))
+        assertEquals("5678", SmsParser.findCardRef("Your Account XXXXXXXX5678 was credited with EGP 100"))
+        assertEquals("0000", SmsParser.findCardRef("IPN transfer sent with amount of EGP 50.00 from 0000 on 01/01"))
+        assertEquals("678", SmsParser.findCardRef("Purchase from 000-000***-678 EGP 95.00"))
+        assertEquals("2468", SmsParser.findCardRef("تم خصم 100 جنيه من بطاقة رقم 2468"))
+        assertEquals("", SmsParser.findCardRef("You spent EGP 105 at Sample Cafe"))
+        assertEquals("not a year or a date", "", SmsParser.findCardRef("Salary of EGP 100 credited on 01/01/2026"))
+    }
+
+    @Test fun cardRefSkipsTheNumberMoneyWasSentTo() {
+        assertEquals("", SmsParser.findCardRef("You sent EGP 200 to ****9876 via InstaPay"))
+        assertEquals("1111", SmsParser.findCardRef("EGP 200 sent from card **1111 to ****9876"))
+        assertEquals("1234", SmsParser.parse("Purchase of EGP 40 at Sample Fuel with card ending 1234")!!.cardRef)
     }
 }

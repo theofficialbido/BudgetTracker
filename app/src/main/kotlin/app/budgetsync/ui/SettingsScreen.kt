@@ -33,6 +33,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
@@ -83,6 +87,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +108,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.budgetsync.MainViewModel
+import app.budgetsync.data.AccountSetting
 import app.budgetsync.data.Accounts
 import app.budgetsync.data.AlertRules
 import app.budgetsync.data.Alerts
@@ -115,17 +121,18 @@ import app.budgetsync.data.UpdateCheck
 import app.budgetsync.data.Updater
 import app.budgetsync.notify.TeldaNotifications
 import app.budgetsync.sms.SmsInboxScanner
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Which bottom sheet or dialog of Settings is open. */
-private enum class SettingsSheet { CUSTOM_THEME, SENDERS, REMINDER_TIME, CONNECTION, TRAINING }
+private enum class SettingsSheet { CUSTOM_THEME, SENDERS, CARDS, REMINDER_TIME, CONNECTION, TRAINING }
 
 /**
  * Settings, as short grouped lists: Appearance, Accounts, Categories, Bank SMS and Telda, Reminders and alerts, Sync and
  * updates, Data and privacy, About. Each row has an icon, a title and its current value under it; rows with a chevron
- * open a sheet or dialog with the rarely used detail (senders, connection, training log, reminder time, custom colours).
+ * open a sheet or dialog with the rarely used detail (senders, cards, connection, message log, reminder time, custom colours).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -179,6 +186,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val trainingLog by vm.trainingLog.collectAsState()
     val trainingCount by vm.trainingCount.collectAsState()
     val senders by vm.senders.collectAsState()
+    val categories by vm.categories.collectAsState()
+    val cardAccounts by vm.cardAccounts.collectAsState()
     val theme by vm.theme.collectAsState()
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
 
@@ -197,7 +206,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 .imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
-            GradientHeader(title = "Settings", subtitle = "$themeSummary · Budget ${installed.second}", onBack = onBack)
+            GradientHeader(title = "Settings", subtitle = "$themeSummary · BudgetSync ${installed.second}", onBack = onBack)
 
             Column(
                 Modifier.padding(start = Spacing.screen, end = Spacing.screen, top = Spacing.xs, bottom = Spacing.xxl),
@@ -209,7 +218,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
                 // ---- Accounts ------------------------------------------------------------------------------------
                 SectionHeader("Accounts")
-                AppCard { AccountsCard(vm) }
+                AppCard { AccountsCard(vm, categories) }
 
                 // ---- Categories ----------------------------------------------------------------------------------
                 SectionHeader("Categories")
@@ -246,6 +255,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 warning = if (missing > 0) "$missing need${if (missing == 1) "s" else ""} an account" else null,
                                 onClick = { sheet = SettingsSheet.SENDERS },
                             )
+                            RowDivider()
+                            NavRow(
+                                Icons.Rounded.CreditCard, "Cards and account numbers",
+                                if (cardAccounts.isEmpty()) "Linked when you confirm a message that names one"
+                                else cardAccounts.entries.sortedBy { it.key }.joinToString(", ") { (ref, a) -> "••$ref → $a" },
+                                onClick = { sheet = SettingsSheet.CARDS },
+                            )
                         }
                         RowDivider()
                         SwitchRow(
@@ -254,7 +270,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             infoTitle = "Telda notifications",
                             info = "Off by default. Payments and money received in Telda wait in To review like bank SMS. Only Telda's " +
                                 "notifications are read, on this phone only. Needs Notification access in Android's settings. If Android says " +
-                                "the setting is restricted, open App info for Budget Tracker, tap the three dots and choose Allow restricted settings.",
+                                "the setting is restricted, open App info for BudgetSync, tap the three dots and choose Allow restricted settings.",
                         ) { on ->
                             vm.setTeldaEnabled(on)
                             if (on && !notificationAccess) TeldaNotifications.openAccessSettings(ctx)
@@ -271,6 +287,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                                 )
                                 TextButton(onClick = { TeldaNotifications.openAccessSettings(ctx) }) { Text("Allow") }
+                            }
+                        }
+                        if (teldaEnabled) {
+                            val teldaAccount = senderAccounts.let { vm.senderAccount(TeldaNotifications.SENDER) }
+                            Column(
+                                Modifier.padding(start = Spacing.md, end = Spacing.md, bottom = Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                            ) {
+                                Text(
+                                    if (teldaAccount == null) "Which account is Telda? Not set yet" else "Telda account",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (teldaAccount == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                AccountChips(teldaAccount, { vm.setSenderAccount(TeldaNotifications.SENDER, it) })
                             }
                         }
                         if (smsEnabled || teldaEnabled) {
@@ -320,12 +350,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 AppCard {
                     Column {
                         SwitchRow(
-                            Icons.Rounded.CloudSync, "Send my budget to BaseCamp",
-                            if (syncEnabled) "A read-only copy for Claude on the laptop" else "Off", syncEnabled,
+                            Icons.Rounded.CloudSync, "Send a copy to BaseCamp",
+                            if (syncEnabled) "A read-only copy on your computer" else "Off", syncEnabled,
                             infoTitle = "BaseCamp",
-                            info = "BaseCamp, on the laptop, delivers app updates and keeps a read-only copy of your budget so Claude can " +
-                                "answer questions about it. A copy goes out a few seconds after each change, when the app opens and every " +
-                                "hour, whenever BaseCamp is reachable. This phone stays the only place your data is changed.",
+                            info = "Optional. BaseCamp, the companion app for Windows, delivers app updates and keeps a read-only copy of " +
+                                "your budget on your computer, where its tools and assistants can read it. A copy goes out a few seconds " +
+                                "after each change, when the app opens and every hour, whenever BaseCamp is reachable on your network. " +
+                                "Nothing is sent until you enter BaseCamp's pairing code. This phone stays the only place your data is changed.",
                         ) { vm.setSyncEnabled(it) }
                         if (syncEnabled) {
                             val failed = syncStatus.startsWith("Couldn't")
@@ -346,7 +377,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         RowDivider()
                         NavRow(
                             Icons.Rounded.Router, "Connection",
-                            (if (autoDiscover) "Found automatically · backup $savedHost" else savedHost) +
+                            (if (autoDiscover) "Found automatically" + (if (savedHost.isBlank()) "" else " · backup $savedHost") else savedHost.ifBlank { "No address set" }) +
                                 if (savedToken.isBlank()) " · no code set" else "",
                             onClick = { sheet = SettingsSheet.CONNECTION },
                         )
@@ -391,7 +422,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 SectionHeader("Data and privacy")
                 AppCard {
                     NavRow(
-                        Icons.Rounded.Description, "Training log",
+                        Icons.Rounded.Description, "Message log",
                         "${if (trainingLog) "On" else "Off"} · $trainingCount message${if (trainingCount == 1) "" else "s"} kept on this phone",
                         onClick = { sheet = SettingsSheet.TRAINING },
                     )
@@ -400,7 +431,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 // ---- About ---------------------------------------------------------------------------------------
                 SectionHeader("About")
                 AppCard {
-                    SettingRow(Icons.Rounded.Info, "Budget Tracker", "Version ${installed.second} · build ${installed.first}")
+                    SettingRow(
+                        Icons.Rounded.Info, "BudgetSync",
+                        "Version ${installed.second} · build ${installed.first}. A private budget tracker that reads your bank messages. Everything stays on this phone.",
+                    )
                 }
             }
         }
@@ -409,6 +443,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     when (sheet) {
         SettingsSheet.CUSTOM_THEME -> CustomThemeSheet(vm, theme, onDismiss = { sheet = null })
         SettingsSheet.SENDERS -> SendersSheet(vm, onDismiss = { sheet = null })
+        SettingsSheet.CARDS -> CardsSheet(vm, onDismiss = { sheet = null })
         SettingsSheet.REMINDER_TIME -> ReminderTimeDialog(reminderHour, onPick = { vm.setReminderHour(it) }, onDismiss = { sheet = null })
         SettingsSheet.CONNECTION -> ConnectionSheet(vm, savedHost, savedToken, autoDiscover, checking, onDismiss = { sheet = null })
         SettingsSheet.TRAINING -> TrainingSheet(vm, trainingLog, trainingCount, onDismiss = { sheet = null })
@@ -479,7 +514,7 @@ private fun AppearanceCard(vm: MainViewModel, theme: ThemeChoice, onCustom: () -
         if (dynamicColorAvailable) {
             RowDivider()
             SwitchRow(
-                Icons.Rounded.Wallpaper, "Use my wallpaper colours", if (usingWallpaper) "On · Android picks the colours" else "Off",
+                Icons.Rounded.Wallpaper, "Use wallpaper colours", if (usingWallpaper) "On · Android picks the colours" else "Off",
                 theme.dynamicColor,
                 infoTitle = "Wallpaper colours",
                 info = "Android 12 and later can colour apps to match your wallpaper. Income, OVER and WATCH keep their own colours " +
@@ -681,7 +716,7 @@ private fun SendersSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     Text(s, style = MaterialTheme.typography.bodyLarge)
                 }
                 if (on) {
-                    // which account this sender's messages are about; QNB and HSBC senders are guessed
+                    // which account this sender's messages are about; a sender named after an account is guessed
                     val current = senderAccounts.let { vm.senderAccount(s) }
                     Column(Modifier.padding(start = Spacing.xxl + Spacing.xs, bottom = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                         Text(
@@ -741,7 +776,7 @@ private fun ConnectionSheet(
             singleLine = true, shape = RoundedCornerShape(Corners.tile), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
-            value = token, onValueChange = { token = it }, label = { Text("BaseCamp code (same as in the ToDo app)") },
+            value = token, onValueChange = { token = it }, label = { Text("Pairing code (shown in BaseCamp's Settings)") },
             singleLine = true, shape = RoundedCornerShape(Corners.tile), modifier = Modifier.fillMaxWidth(),
         )
         Button(
@@ -763,16 +798,17 @@ private fun ConnectionSheet(
 private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount: Int, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
-    SettingsSheetFrame("Training log", onDismiss) {
+    SettingsSheetFrame("Message log", onDismiss) {
         Text(
-            "Keeps the text of every bank SMS from your ticked senders and every Telda notification the app reads, " +
-                "what it made of each, and what you did in To review, so the rules can be refined. It stays on this " +
-                "phone until you export it. One-time codes are masked; the BaseCamp code is never included.",
+            "Off by default. When on, keeps the text of every bank SMS from your ticked senders and every Telda notification " +
+                "the app reads, what it made of each, and what you did in To review. Useful for reporting a message the app " +
+                "misread. It stays on this phone until you export or clear it. One-time codes are masked; the BaseCamp code is " +
+                "never included. Remove personal details before sharing an export.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.fillMaxWidth()) {
             SwitchRow(
-                Icons.Rounded.Description, "Keep a training log",
+                Icons.Rounded.Description, "Keep a message log",
                 "$trainingCount message${if (trainingCount == 1) "" else "s"} kept on this phone.", trainingLog, inset = false,
             ) { vm.setTrainingLog(it) }
         }
@@ -784,7 +820,7 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear the training log?") },
+            title = { Text("Clear the message log?") },
             text = { Text("All $trainingCount kept messages are deleted from this phone. Export first if you still need them.") },
             confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear") } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
@@ -794,27 +830,36 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
 
 // ---- accounts ---------------------------------------------------------------------------------------------------
 
-/** Each account's opening balance and day (tap Change) and its icon and colour (tap the badge or the palette button). */
+/**
+ * The user's accounts: each one's look (tap the badge), name, opening balance and whether it is the main account; Edit opens
+ * everything else (name, opening balance, main account, default category, order, remove). Add account is at the bottom.
+ */
 @Composable
-private fun AccountsCard(vm: MainViewModel) {
+private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
     val settings by vm.accountSettings.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
     var editingLook by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = Spacing.xs)) {
         Row(Modifier.padding(start = Spacing.md, end = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${Accounts.HUB} funds the others. Set each opening balance and day.",
+                "Add your bank accounts, cards and wallets. Mark the one your income arrives in as the main account.",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             InfoButton(
                 "Account balances",
-                "${Accounts.HUB} is the main account that funds the others. Each balance is its opening balance plus every entry " +
-                    "from its opening day on. Entries saved before accounts existed are not counted. Tap an icon to change its look.",
+                "Each balance is its opening balance plus every entry from its opening day on. Left to spend is all of them " +
+                    "added up. The main account is where income is offered first, and money sent from it to another of your " +
+                    "accounts is recognised as a transfer. An account named Cash receives cash (ATM) withdrawals. Tap an icon " +
+                    "to change its look.",
             )
         }
-        settings.forEachIndexed { i, s ->
-            if (i > 0) RowDivider()
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Spacing.md, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        settings.forEach { s ->
+            RowDivider()
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 AccountBadge(
                     s.name, size = 40.dp,
                     modifier = Modifier
@@ -825,26 +870,158 @@ private fun AccountsCard(vm: MainViewModel) {
                     Text(s.name, style = MaterialTheme.typography.bodyLarge)
                     val day = runCatching { LocalDate.parse(s.openingDay) }.getOrNull()
                     Text(
-                        "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
+                        listOfNotNull(
+                            "Main account".takeIf { s.name == Accounts.hubOf(settings) },
+                            "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
+                            s.defaultCategory.ifBlank { null }?.let { "new places: $it" },
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { editingLook = s.name }) {
-                    Icon(Icons.Rounded.Palette, "Change ${s.name} icon and colour", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = { editing = s.name }) { Text("Change") }
+                TextButton(onClick = { editing = s.name }) { Text("Edit") }
             }
         }
+        RowDivider()
+        NavRow(Icons.Rounded.Add, "Add account", "A bank account, card, wallet or cash", chevron = false, onClick = { adding = true })
     }
     editingLook?.let { name ->
         AccountLookSheet(name, balance = null, onSave = { vm.setAccountLook(name, it) }, onDismiss = { editingLook = null })
     }
     editing?.let { name ->
-        val s = settings.first { it.name == name }
-        OpeningDialog(
-            name, s.openingBalance, runCatching { LocalDate.parse(s.openingDay) }.getOrDefault(LocalDate.now()),
-            onSave = { amount, day -> vm.setOpening(name, amount, day) }, onDismiss = { editing = null },
+        val s = settings.firstOrNull { it.name == name }
+        if (s == null) editing = null
+        else AccountEditSheet(
+            vm, s, isHub = s.name == Accounts.hubOf(settings), index = settings.indexOf(s), count = settings.size, categories = categories,
+            onRenamed = { editing = it }, onDismiss = { editing = null },
         )
+    }
+    if (adding) {
+        AccountNameDialog("Add account", "", onSave = { vm.addAccount(it) }, onDismiss = { adding = false })
+    }
+}
+
+/** A dialog asking for an account name; [onSave] returns an error to show, or null to close. */
+@Composable
+private fun AccountNameDialog(title: String, initial: String, onSave: (String) -> String?, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it; error = null }, label = { Text("Name") }, singleLine = true,
+                isError = error != null, supportingText = error?.let { e -> { Text(e) } },
+                shape = RoundedCornerShape(Corners.tile), modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { error = onSave(name); if (error == null) onDismiss() }, enabled = name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Everything about one account: name, opening balance, main account, default category for new places, order, remove. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountEditSheet(
+    vm: MainViewModel, s: AccountSetting, isHub: Boolean, index: Int, count: Int, categories: List<String>,
+    onRenamed: (String) -> Unit, onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    SettingsSheetFrame(s.name, onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
+            NavRow(Icons.Rounded.Edit, "Name", s.name, onClick = { renaming = true })
+            val day = runCatching { LocalDate.parse(s.openingDay) }.getOrNull()
+            NavRow(
+                Icons.Rounded.AccountBalanceWallet, "Opening balance",
+                "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
+                onClick = { opening = true },
+            )
+            SwitchRow(
+                Icons.Rounded.Star, "Main account", if (isHub) "Income is offered here first" else "Off", isHub, inset = false,
+            ) { on -> if (on) vm.setHubAccount(s.name) }
+        }
+        FieldLabel("Category for new places paid from ${s.name}")
+        Text(
+            "Used in To review for a place never seen before. Places you have categorised keep their category.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FilterChip(selected = s.defaultCategory.isBlank(), onClick = { vm.setAccountCategory(s.name, null) }, label = { Text("None") })
+            categories.forEach { c ->
+                FilterChip(
+                    selected = s.defaultCategory.equals(c, ignoreCase = true), onClick = { vm.setAccountCategory(s.name, c) },
+                    label = { Text(c) }, leadingIcon = { CategoryGlyph(c) },
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            OutlinedButton(onClick = { vm.moveAccount(s.name, -1) }, enabled = index > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("Move up") }
+            OutlinedButton(onClick = { vm.moveAccount(s.name, 1) }, enabled = index < count - 1, modifier = Modifier.heightIn(min = 48.dp)) { Text("Move down") }
+            OutlinedButton(onClick = { confirmDelete = true }, enabled = count > 1, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Remove", color = if (count > 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            }
+        }
+        deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Done") }
+    }
+    if (renaming) {
+        AccountNameDialog("Rename account", s.name, onSave = { n ->
+            vm.renameAccount(s.name, n).also { if (it == null) onRenamed(n.trim()) }
+        }, onDismiss = { renaming = false })
+    }
+    if (opening) {
+        OpeningDialog(
+            s.name, s.openingBalance, runCatching { LocalDate.parse(s.openingDay) }.getOrDefault(LocalDate.now()),
+            onSave = { amount, d -> vm.setOpening(s.name, amount, d) }, onDismiss = { opening = false },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Remove ${s.name}?") },
+            text = { Text("Only an account no entry uses can be removed. Its look and its sender and card links are forgotten.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch { vm.deleteAccount(s.name).let { e -> if (e == null) onDismiss() else deleteError = e } }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Card and account numbers (last digits) and the account each one's messages go to. */
+@Composable
+private fun CardsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val cards by vm.cardAccounts.collectAsState()
+    SettingsSheetFrame("Cards and account numbers", onDismiss) {
+        Text(
+            "When a message names a card or account number (\"card ending 1234\"), it goes to the account linked here, " +
+                "whichever bank sent it. A new number is linked the first time you confirm one of its messages.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (cards.isEmpty()) {
+            Text("No numbers linked yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        cards.entries.sortedBy { it.key }.forEach { (ref, account) ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CreditCard, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Ending ••$ref", Modifier.weight(1f).padding(horizontal = Spacing.sm), style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { vm.setCardAccount(ref, null) }) { Text("Unlink") }
+                }
+                AccountChips(Accounts.normalize(account) ?: account, { vm.setCardAccount(ref, it) })
+            }
+        }
+        Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Done") }
     }
 }
 

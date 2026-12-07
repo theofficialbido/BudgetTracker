@@ -1,17 +1,23 @@
 package app.budgetsync.assistant
 
 import app.budgetsync.data.AccountSetting
+import app.budgetsync.data.Accounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.CustomCategory
 import app.budgetsync.data.Expense
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
 
 class AssistantApiTest {
+    @Before fun accounts() {
+        Accounts.use(listOf("Main account", "Savings", "Sample Card", "Cash").mapIndexed { i, name -> AccountSetting(name, 0.0, "2026-11-01", position = i, hub = i == 0) })
+    }
+
     private val today = LocalDate.of(2026, 11, 3)
     private val custom = listOf(CustomCategory("Gym", 50.0, "🏋"))
 
@@ -27,7 +33,7 @@ class AssistantApiTest {
 
     @Test fun addRejectsBadInput() {
         val unknown = add("Nope", 5.0) as AssistantApi.Parsed.Error
-        assertTrue(unknown.message.contains("Breakfast") && unknown.message.contains("Gym"))
+        assertTrue(unknown.message.contains("Groceries") && unknown.message.contains("Gym"))
         assertTrue(add(null, 5.0) is AssistantApi.Parsed.Error)
         assertTrue(add("Gym", 0.0) is AssistantApi.Parsed.Error)
         assertTrue(add("Gym", -1.0) is AssistantApi.Parsed.Error)
@@ -50,11 +56,11 @@ class AssistantApiTest {
     @Test fun summaryJsonMatchesCalc() {
         val entries = Calc.entries(
             listOf(
-                Expense("1", "2026-11-02", "Breakfast", "", 20.0, 1),
+                Expense("1", "2026-11-02", "Groceries", "", 20.0, 1),
                 Expense("2", "2026-11-01", "Income", "", 1000.0, 2),
             )
         )
-        val s = Calc.summarize(entries, custom, YearMonth.of(2026, 11), mapOf("Breakfast" to 100.0))
+        val s = Calc.summarize(entries, custom, YearMonth.of(2026, 11), mapOf("Groceries" to 100.0))
         val emojis = Calc.emojiMap(custom)
         val j = AssistantApi.monthSummaryJson(s, emojis, 4321.5)
         assertEquals("2026-11", j.getString("month"))
@@ -62,7 +68,7 @@ class AssistantApiTest {
         assertEquals(20.0, j.getDouble("spent"), 0.0)
         assertEquals(150.0, j.getDouble("planned"), 0.0)
         assertEquals(130.0, j.getDouble("remaining"), 0.0)   // plan minus spent, not the account total
-        assertEquals(4321.5, j.getDouble("leftToSpend"), 0.0)  // the total of the four accounts
+        assertEquals(4321.5, j.getDouble("leftToSpend"), 0.0)  // the total of the accounts
         val arr = j.getJSONArray("categories")
         val gym = (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getString("name") == "Gym" }
         assertEquals("🏋", gym.getString("emoji"))
@@ -82,25 +88,25 @@ class AssistantApiTest {
         fun withAccount(a: String?) = AssistantApi.parseAdd(null, "Gym", "", 10.0, custom, today, a)
         assertNull((withAccount(null) as AssistantApi.Parsed.Ok).entry.account)
         assertNull((withAccount(" ") as AssistantApi.Parsed.Ok).entry.account)
-        assertEquals("Telda", (withAccount("telda") as AssistantApi.Parsed.Ok).entry.account)
-        assertEquals("QNB", (withAccount(" qnb ") as AssistantApi.Parsed.Ok).entry.account)
-        val bad = withAccount("CIB") as AssistantApi.Parsed.Error
-        assertTrue(bad.message.contains("QNB, HSBC, Telda, Cash"))
+        assertEquals("Sample Card", (withAccount("sample card") as AssistantApi.Parsed.Ok).entry.account)
+        assertEquals("Main account", (withAccount(" MAIN ACCOUNT ") as AssistantApi.Parsed.Ok).entry.account)
+        val bad = withAccount("Travel") as AssistantApi.Parsed.Error
+        assertTrue(bad.message.contains("Main account, Savings, Sample Card, Cash"))
     }
 
-    @Test fun listAccountsGivesTheFourWithBalances() {
+    @Test fun listAccountsGivesEachAccountWithItsBalance() {
         val entries = Calc.entries(
             listOf(
-                Expense("1", "2026-11-01", "Income", "", 1000.0, 1, account = "QNB"),
-                Expense("2", "2026-11-02", "Transfer", "", 400.0, 2, account = "QNB", toAccount = "Cash"),
+                Expense("1", "2026-11-01", "Income", "", 1000.0, 1, account = "Main account"),
+                Expense("2", "2026-11-02", "Transfer", "", 400.0, 2, account = "Main account", toAccount = "Cash"),
             )
         )
-        val j = AssistantApi.accountsJson(Calc.balances(entries, listOf(AccountSetting("QNB", 50.0, "2026-11-01"), AccountSetting("Cash", 0.0, "2026-11-01")), today))
-        assertEquals(4, j.length())
-        assertEquals("QNB", j.getJSONObject(0).getString("name"))
+        val j = AssistantApi.accountsJson(Calc.balances(entries, listOf(AccountSetting("Main account", 50.0, "2026-11-01", position = 0, hub = true), AccountSetting("Cash", 0.0, "2026-11-01", position = 1)), today))
+        assertEquals(2, j.length())
+        assertEquals("Main account", j.getJSONObject(0).getString("name"))
         assertTrue(j.getJSONObject(0).getBoolean("hub"))
         assertEquals(650.0, j.getJSONObject(0).getDouble("balance"), 0.0)
-        assertEquals("Cash", j.getJSONObject(3).getString("name"))
-        assertEquals(400.0, j.getJSONObject(3).getDouble("balance"), 0.0)
+        assertEquals("Cash", j.getJSONObject(1).getString("name"))
+        assertEquals(400.0, j.getJSONObject(1).getDouble("balance"), 0.0)
     }
 }

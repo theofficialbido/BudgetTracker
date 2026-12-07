@@ -7,13 +7,13 @@ import org.junit.Test
 
 class DiscoveryTest {
     @Test fun sweepCoversTheOtherAddressesOfTheSameSubnet() {
-        val t = Discovery.sweepTargets("10.245.61.196")
+        val t = Discovery.sweepTargets("10.0.0.20")
         assertEquals(253, t.size)
-        assertFalse("10.245.61.196" in t)                 // not itself
-        assertTrue("10.245.61.227" in t)                  // the laptop from the hotspot
-        assertTrue(t.all { it.startsWith("10.245.61.") })
-        assertEquals("10.245.61.1", t.first())
-        assertEquals("10.245.61.254", t.last())
+        assertFalse("10.0.0.20" in t)                 // not itself
+        assertTrue("10.0.0.42" in t)                  // another device on the same network
+        assertTrue(t.all { it.startsWith("10.0.0.") })
+        assertEquals("10.0.0.1", t.first())
+        assertEquals("10.0.0.254", t.last())
     }
 
     @Test fun nothingToSweepWithoutAUsableAddress() {

@@ -64,6 +64,11 @@ object AccountPhotos {
         runCatching { file(context, account).delete() }
     }
 
+    /** Moves an account's photo to its new name (after a rename). */
+    fun rename(context: Context, from: String, to: String) {
+        runCatching { file(context, from).takeIf { it.isFile }?.renameTo(file(context, to)) }
+    }
+
     fun load(context: Context, account: String): Bitmap? =
         runCatching { BitmapFactory.decodeFile(file(context, account).path) }.getOrNull()
 }

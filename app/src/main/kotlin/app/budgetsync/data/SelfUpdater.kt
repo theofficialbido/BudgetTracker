@@ -56,13 +56,13 @@ object SelfUpdater {
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (inForeground()) runCatching { context.startActivity(confirm) }
         notify(
-            context, "Budget Tracker update ready", "Tap to install the new version from BaseCamp.",
+            context, "BudgetSync update ready", "Tap to install the new version from BaseCamp.",
             PendingIntent.getActivity(context, 0, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
     }
 
     internal fun failed(context: Context, message: String?) {
-        notify(context, "Budget Tracker update failed", message ?: "The new version could not be installed.", null)
+        notify(context, "BudgetSync update failed", message ?: "The new version could not be installed.", null)
     }
 
     internal fun clearNotification(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFY_ID)

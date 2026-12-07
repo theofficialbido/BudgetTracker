@@ -18,7 +18,6 @@ import app.budgetsync.data.CategoryEmoji
 import app.budgetsync.data.CustomCategory
 import app.budgetsync.data.Entry
 import app.budgetsync.data.Expense
-import app.budgetsync.data.LegacyImport
 import app.budgetsync.data.MonthBounds
 import app.budgetsync.data.MonthSummary
 import app.budgetsync.data.PlanOverride
@@ -44,6 +43,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,8 +90,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val customCategories: StateFlow<List<CustomCategory>> = db.customCategoryDao().all()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** The stored account rows as they are (no row for an account never set), which is what [Calc.balances] and [Calc.totalAsOf] expect. */
-    val accountRows: StateFlow<List<AccountSetting>> = db.accountDao().all()
+    /** The stored accounts in their order, which is what [Calc.balances] and [Calc.totalAsOf] expect. Keeps [Accounts] in step. */
+    val accountRows: StateFlow<List<AccountSetting>> = db.accountDao().all().onEach { Accounts.use(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Every dated entry, stored on the phone. */
@@ -167,8 +167,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         BaseCampSync.soon(getApplication())   // a fresh copy for BaseCamp; never waits for it
         Alerts.reschedule(getApplication())   // keeps the 9pm reminder alarm set, also right after an update
         viewModelScope.launch {
-            // brings the old cached copy of Budget.xlsx into the phone's own storage, once
-            runCatching { LegacyImport.run(getApplication()) }
             runCatching { SmsInboxScanner.scan(getApplication()) }
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
@@ -358,7 +356,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 account = account, toAccount = if (transfer) toAccount else null,
             )
             db.expenseDao().insert(e)
-            // "Saved 120 EGP · Breakfast", with Undo
+            // "Saved 120 EGP · Groceries", with Undo
             val figure = if (amount % 1.0 == 0.0) amount.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amount)
             val what = if (transfer) "${account ?: "?"} → ${toAccount ?: "?"}"
             else app.budgetsync.data.MerchantName.clean(description).ifBlank { category }
@@ -376,22 +374,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- accounts -----------------------------------------------------------------------------------------------
 
-    /** Opening balance and day of each account (the four fixed ones, filled in when never set). */
-    val accountSettings: StateFlow<List<AccountSetting>> = db.accountDao().all().map { Accounts.settings(it, LocalDate.now()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Accounts.settings(emptyList(), LocalDate.now()))
+    /** The accounts in their order: name, opening balance and day, main-account mark and default category. */
+    val accountSettings: StateFlow<List<AccountSetting>> = accountRows.map { Accounts.settings(it, LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Accounts.current)
 
-    /** The four balances, as on Home. */
+    /** Every account's balance, as on Home. */
     val balances: StateFlow<List<AccountBalance>> = combine(entries, accountRows) { e, a -> Calc.balances(e, a, LocalDate.now()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.balances(emptyList(), emptyList(), LocalDate.now()))
 
-    /** Left to spend: the sum of the four [balances] ([Calc.totalBalance]). */
+    /** Left to spend: the sum of the [balances] ([Calc.totalBalance]). */
     val leftToSpend: StateFlow<Double> = combine(entries, accountRows) { e, a -> Calc.totalBalance(e, a, LocalDate.now()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    private val _accountLooks = MutableStateFlow(Accounts.ALL.associateWith { prefs.accountLook(it) })
+    /** Goes up whenever an account's look is changed, so [accountLooks] reads them again. */
+    private val looksVersion = MutableStateFlow(0)
 
     /** The icon and colour chosen for each account, by name. Every screen reads this, so a change shows everywhere. */
-    val accountLooks: StateFlow<Map<String, AccountLook>> = _accountLooks.asStateFlow()
+    val accountLooks: StateFlow<Map<String, AccountLook>> = combine(accountRows, looksVersion) { rows, _ ->
+        Accounts.settings(rows, LocalDate.now()).associate { it.name to prefs.accountLook(it.name) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Accounts.ALL.associateWith { prefs.accountLook(it) })
 
     fun setAccountLook(account: String, look: AccountLook) {
         prefs.setAccountLook(account, look)
@@ -399,7 +400,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (look.kind != app.budgetsync.data.AccountLooks.KIND_PHOTO) {
             AccountPhotos.delete(getApplication(), account)   // a photo is only kept while it is the look
         }
-        _accountLooks.value = _accountLooks.value + (account to look)
+        looksVersion.value++
     }
 
     /** The account offered first for new income or spending: the one used last time. */
@@ -411,9 +412,116 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOpening(account: String, balance: Double, day: LocalDate) {
         viewModelScope.launch {
-            db.accountDao().upsert(AccountSetting(account, balance, day.toString()))
+            db.accountDao().setOpening(account, balance, day.toString())
             say("$account opening balance saved")
         }
+    }
+
+    /** Adds an account at the end of the list, at 0 from today. Returns an error to show, or null when it was added. */
+    fun addAccount(rawName: String): String? {
+        val name = rawName.trim()
+        Accounts.nameError(name, accountSettings.value.map { it.name })?.let { return it }
+        viewModelScope.launch {
+            val rows = db.accountDao().allNow()
+            if (rows.any { it.name.equals(name, ignoreCase = true) }) return@launch
+            val position = (rows.maxOfOrNull { it.position } ?: -1) + 1
+            db.accountDao().upsert(AccountSetting(name, 0.0, LocalDate.now().toString(), position = position, hub = rows.isEmpty()))
+            say("Account \"$name\" added")
+        }
+        return null
+    }
+
+    /**
+     * Renames an account everywhere: its entries, waiting items, sender and card links, look and photo. Returns an error to
+     * show, or null when it was renamed.
+     */
+    fun renameAccount(oldName: String, rawName: String): String? {
+        val name = rawName.trim()
+        if (name == oldName) return null
+        Accounts.nameError(name, accountSettings.value.map { it.name }, except = oldName)?.let { return it }
+        viewModelScope.launch {
+            val done = db.withTransaction {
+                val row = db.accountDao().find(oldName) ?: return@withTransaction false
+                db.accountDao().delete(oldName)
+                db.accountDao().upsert(row.copy(name = name))
+                db.expenseDao().renameAccountFrom(oldName, name)
+                db.expenseDao().renameAccountTo(oldName, name)
+                db.pendingSmsDao().renameAccountFrom(oldName, name)
+                db.pendingSmsDao().renameAccountTo(oldName, name)
+                true
+            }
+            if (!done) return@launch
+            AccountPhotos.rename(getApplication(), oldName, name)
+            prefs.renameAccount(oldName, name)
+            _senderAccounts.value = prefs.senderAccounts
+            _cardAccounts.value = prefs.cardAccounts
+            looksVersion.value++
+            say("Renamed to $name")
+            refreshWidget()
+        }
+        return null
+    }
+
+    /**
+     * Removes an account that no entry uses (rename it instead to keep its history). Items waiting on it ask for an
+     * account again; if it was the main account, the first one left becomes the main account. Returns an error, or null.
+     */
+    suspend fun deleteAccount(name: String): String? {
+        val rows = db.accountDao().allNow()
+        if (rows.size <= 1) return "Keep at least one account."
+        val used = db.expenseDao().countForAccount(name)
+        if (used > 0) return "$used entr${if (used == 1) "y uses" else "ies use"} $name. Rename it instead, or move those entries first."
+        val wasHub = Accounts.hubOf(rows).equals(name, ignoreCase = true)
+        db.withTransaction {
+            db.accountDao().delete(name)
+            db.pendingSmsDao().renameAccountFrom(name, null)
+            db.pendingSmsDao().renameAccountTo(name, null)
+            if (wasHub) db.accountDao().allNow().firstOrNull()?.let { db.accountDao().setHub(it.name) }
+        }
+        AccountPhotos.delete(getApplication(), name)
+        prefs.renameAccount(name, null)
+        _senderAccounts.value = prefs.senderAccounts
+        _cardAccounts.value = prefs.cardAccounts
+        looksVersion.value++
+        say("$name removed")
+        refreshWidget()
+        return null
+    }
+
+    /** Makes [name] the main account: income is offered there first and transfers from it are recognised. */
+    fun setHubAccount(name: String) {
+        viewModelScope.launch {
+            db.accountDao().setHub(name)
+            say("$name is now the main account")
+        }
+    }
+
+    /** The category new places paid from [name] start on in To review; null for none. */
+    fun setAccountCategory(name: String, category: String?) {
+        viewModelScope.launch { db.accountDao().setDefaultCategory(name, category?.trim().orEmpty()) }
+    }
+
+    /** Moves [name] [delta] places up (negative) or down in the account list. */
+    fun moveAccount(name: String, delta: Int) {
+        viewModelScope.launch {
+            val list = db.accountDao().allNow().map { it.name }
+            val from = list.indexOfFirst { it.equals(name, ignoreCase = true) }
+            if (from < 0) return@launch
+            val moved = CategoryOrder.move(list, from, from + delta)
+            db.withTransaction { moved.forEachIndexed { i, n -> db.accountDao().setPosition(n, i) } }
+        }
+    }
+
+    private val _cardAccounts = MutableStateFlow(prefs.cardAccounts)
+    /** Card and account numbers (last digits) linked to an account. */
+    val cardAccounts = _cardAccounts.asStateFlow()
+
+    /** The account [cardRef] is linked to, or null. */
+    fun cardAccount(cardRef: String): String? = prefs.accountForCard(cardRef)
+
+    fun setCardAccount(cardRef: String, account: String?) {
+        prefs.setCardAccount(cardRef, account)
+        _cardAccounts.value = prefs.cardAccounts
     }
 
     private val _senderAccounts = MutableStateFlow(prefs.senderAccounts)
@@ -476,6 +584,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (renamed) {
                     db.expenseDao().renameCategory(oldName, name)
                     db.planDao().rename(oldName, name)
+                    db.accountDao().renameDefaultCategory(oldName, name)
                 }
                 db.planDao().upsert(PlanOverride(name, plan))
             }
@@ -534,6 +643,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         saved.lastOrNull { (c, e) -> e.category != TRANSFER && c.account != null }
             ?.let { (c, e) -> rememberAccount(e.category == INCOME, c.account!!) }
+        // A card or account number seen for the first time is linked to the account it was confirmed on, so its next
+        // messages go there straight away. A number already linked keeps its link (change it in Settings).
+        val newLinks = saved.mapNotNull { (c, e) ->
+            val ref = c.p.cardRef.trim()
+            // a transfer card may carry either side's number, so only plain spending and income teach a link
+            val account = if (e.category == TRANSFER) null else c.account
+            if (ref.isEmpty() || account == null || prefs.accountForCard(ref) != null) null else ref to account
+        }.distinctBy { it.first }
+        if (newLinks.isNotEmpty()) {
+            newLinks.forEach { (ref, account) -> prefs.setCardAccount(ref, account) }
+            _cardAccounts.value = prefs.cardAccounts
+        }
         viewModelScope.launch {
             // Only items still waiting are saved, each once: a card confirmed twice (double tap, swipe and tap, the same
             // card twice in one list) must never become two entries.
@@ -589,7 +710,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * "This is a transfer from QNB to HSBC": the half already saved (an expense from QNB or income on the other account)
+     * "This is a transfer from the main account to another": the half already saved (an expense from the main account or
+     * income on the other account)
      * becomes the transfer, and this message is done.
      */
     fun acceptTransferPair(p: PendingSms) {
@@ -613,12 +735,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val account = Accounts.normalize(p.account) ?: return dismissPending(p)
         viewModelScope.launch {
             val before = db.withTransaction {
-                if (db.pendingSmsDao().claim(p.key) != 1) return@withTransaction null
                 val b = Calc.balances(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now())
-                    .first { it.name == account }
-                AccountSetting(account, b.openingBalance, b.openingDay.toString()).also {
-                    db.accountDao().upsert(it.copy(openingBalance = b.openingBalance - p.amount))
-                }
+                    .firstOrNull { it.name == account } ?: return@withTransaction null
+                val row = db.accountDao().find(account) ?: return@withTransaction null
+                if (db.pendingSmsDao().claim(p.key) != 1) return@withTransaction null
+                db.accountDao().setOpening(account, b.openingBalance - p.amount, b.openingDay.toString())
+                row.copy(openingBalance = b.openingBalance, openingDay = b.openingDay.toString())
             } ?: return@launch
             refreshWidget()
             say(
@@ -722,7 +844,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearTraining() {
         viewModelScope.launch {
             db.messageLogDao().clear()
-            say("Training log cleared")
+            say("Message log cleared")
         }
     }
 
@@ -751,7 +873,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             // look back over the last week for messages from a newly ticked sender
             prefs.lastScanMs = 0L
-            // QNB and HSBC senders get their account straight away; the rest wait for a choice in Settings
+            // a sender named after one of the accounts gets it straight away; the rest wait for a choice in Settings
             if (prefs.senderAccounts.keys.none { SmsInboxScanner.sameSender(it, sender) }) {
                 Accounts.guessForSender(sender)?.let { setSenderAccount(sender, it) }
             }

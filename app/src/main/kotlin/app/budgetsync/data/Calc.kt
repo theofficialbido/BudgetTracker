@@ -53,7 +53,10 @@ object Calc {
     const val OVER_AT = 1.0
     /** Catches entries whose category no longer exists, so it always keeps this name. */
     const val OTHER = "Other"
-    val DEFAULT_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", OTHER)
+    /** The categories a fresh install starts with. Each can be renamed, and more can be added. */
+    val DEFAULT_CATEGORIES = listOf(
+        "Groceries", "Dining out", "Transport", "Bills", "Shopping", "Health", "Entertainment", "Subscriptions", OTHER,
+    )
 
     fun entries(local: List<Expense>): List<Entry> =
         local.map {
@@ -74,15 +77,18 @@ object Calc {
     }
 
     /**
-     * The four accounts' balances, in their fixed order: each one's opening balance plus every entry dated on or after its
-     * opening day that moved money in or out of it. Entries without an account (from before accounts) change nothing.
-     * An account never set up starts at 0 from the earliest entry (or [fallbackDay]), so nothing of it is left out.
+     * The accounts' balances, in their order: each one's opening balance plus every entry dated on or after its opening day
+     * that moved money in or out of it. Entries without an account (from before accounts) change nothing. With no accounts
+     * stored, the starting accounts ([Accounts.defaults]) from the earliest entry (or [fallbackDay]) are used.
      */
     fun balances(entries: List<Entry>, settings: List<AccountSetting>, fallbackDay: LocalDate): List<AccountBalance> =
-        Accounts.settings(settings, minOf(fallbackDay, entries.mapNotNull { it.date }.minOrNull() ?: fallbackDay)).map { s ->
-            val day = parse(s.openingDay) ?: fallbackDay
-            val moved = entries.filter { it.date != null && !it.date.isBefore(day) }.sumOf { effectOn(it, s.name) }
-            AccountBalance(s.name, s.name == Accounts.HUB, s.openingBalance, day, s.openingBalance + moved)
+        Accounts.settings(settings, minOf(fallbackDay, entries.mapNotNull { it.date }.minOrNull() ?: fallbackDay)).let { list ->
+            val hub = Accounts.hubOf(list)
+            list.map { s ->
+                val day = parse(s.openingDay) ?: fallbackDay
+                val moved = entries.filter { it.date != null && !it.date.isBefore(day) }.sumOf { effectOn(it, s.name) }
+                AccountBalance(s.name, s.name == hub, s.openingBalance, day, s.openingBalance + moved)
+            }
         }
 
     /** Entries that touch [account], from or to. */
@@ -91,7 +97,7 @@ object Calc {
     }
 
     /**
-     * Left to spend: the four account balances added up, exactly as the Home tiles show them. It is not a monthly figure
+     * Left to spend: the account balances added up, exactly as the Home tiles show them. It is not a monthly figure
      * and nothing carries over; every consumer (Home, widget, daily allowance, forecast, assistant, BaseCamp) uses this.
      */
     fun totalBalance(entries: List<Entry>, settings: List<AccountSetting>, fallbackDay: LocalDate): Double =
@@ -101,7 +107,7 @@ object Calc {
     fun hasOpeningBalances(balances: List<AccountBalance>): Boolean = balances.any { it.openingBalance != 0.0 }
 
     /**
-     * The total of the four accounts at the end of [asOf]: entries dated after it are ignored, and an account only counts
+     * The total of the accounts at the end of [asOf]: entries dated after it are ignored, and an account only counts
      * once its opening day has come. Null when [asOf] is before the earliest opening day you set, since nothing is known
      * yet (with no opening day set at all, the total is just what the entries moved, as on Home).
      */
@@ -179,7 +185,7 @@ object Calc {
     /** [account] is the account of the newest of the repeated entries; quick add saves there again. */
     data class Template(val category: String, val description: String, val amount: Double, val count: Int, val account: String? = null) {
         val label get() = listOf(description.ifBlank { category }, moneyText(amount)).joinToString(" · ")
-        /** [label] with the merchant name tidied for display ("GEIDEA*DEUTSCH REST" reads "Deutsch Rest"). */
+        /** [label] with the merchant name tidied for display ("GEIDEA*SAMPLE BISTRO" reads "Sample Bistro"). */
         val displayLabel get() = listOf(MerchantName.clean(description).ifBlank { category }, moneyText(amount)).joinToString(" · ")
     }
 
@@ -212,7 +218,7 @@ object Calc {
     data class Forecast(
         val daysLeft: Int,                 // including today
         val remainingPlan: Double,         // planned spending not used yet this month
-        val leftToSpend: Double,           // the total of the four accounts (see totalBalance)
+        val leftToSpend: Double,           // the total of the accounts (see totalBalance)
         val safePerDay: Double,            // the account total, spread over the days left (never below 0)
         val projectedTotal: Double?,       // null until a few days of data exist
         val plannedTotal: Double,
@@ -259,7 +265,7 @@ object Calc {
     // ---- history ---------------------------------------------------------------------------------------------------
 
     data class MonthPoint(val month: YearMonth, val spent: Double, val income: Double, val planned: Double,
-        /** The total of the four accounts at the end of the month; null for months that end before the earliest opening day. */
+        /** The total of the accounts at the end of the month; null for months that end before the earliest opening day. */
         val left: Double? = null,
     )
 

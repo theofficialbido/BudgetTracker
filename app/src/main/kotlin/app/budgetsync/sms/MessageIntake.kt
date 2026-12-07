@@ -1,7 +1,6 @@
 package app.budgetsync.sms
 
 import android.content.Context
-import app.budgetsync.data.AccountSetting
 import app.budgetsync.data.Accounts
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
@@ -17,12 +16,13 @@ import java.time.LocalDate
 /**
  * What happens to a bank SMS or Telda notification once it has been read, the same for both:
  * - spending and incoming money wait in To review, carrying the account they are about;
- * - a cash withdrawal from QNB waits as a move from QNB to Cash;
- * - money sent from QNB and money arriving on HSBC or Telda with the same amount become one transfer card, or a card that
- *   offers to turn the half already saved into a transfer;
+ * - the account is the one the message's card or account number is linked to in Settings, else the sender's account;
+ * - a cash withdrawal from an account waits as a move from that account to Cash (when there is a Cash account);
+ * - money sent from the main account and money arriving on another account with the same amount become one transfer
+ *   card, or a card that offers to turn the half already saved into a transfer;
  * - a reversal takes back the matching item still waiting (and says so in a notification), or asks whether to delete the
  *   matching saved expense, or is only logged;
- * - a balance in a fresh QNB, HSBC or Telda message is compared with the app's ([BalanceCheck]): more raises the app's
+ * - a balance in a fresh bank or wallet message is compared with the app's ([BalanceCheck]): more raises the app's
  *   balance, less leaves a "missing expense" card in To review.
  * The same message seen twice (broadcast and inbox scan, or a notification reposted) is recognised and handled once.
  */
@@ -33,13 +33,14 @@ object MessageIntake {
 
     /**
      * [sender] names the item (SMS sender, or "Telda"); [logSender] is what the training log keeps as the sender. [key] is the
-     * new item's id. [account] is the account the message is about, if known.
+     * new item's id. [senderAccount] is the sender's account, if known; a linked card or account number in the message wins over it.
      */
     suspend fun take(
         context: Context, source: String, sender: String, logSender: String, key: String, text: String, at: Long, hash: Int,
-        verdict: SmsParser.Verdict, account: String?, channel: String = "",
+        verdict: SmsParser.Verdict, senderAccount: String?, channel: String = "",
     ) {
         val parsed = verdict.parsed
+        val account = parsed?.cardRef?.let { Prefs(context).accountForCard(it) } ?: Accounts.normalize(senderAccount)
         if (parsed == null) {
             TrainingLog.record(context, source, logSender, text, at, hash, verdict, null, channel)
             return
@@ -49,12 +50,13 @@ object MessageIntake {
             reversal(context, source, sender, logSender, key, text, at, hash, verdict, account, channel)
             return
         }
-        val cashOut = parsed.cash && !parsed.incoming && account == Accounts.HUB
+        val cash = Accounts.cash
+        val cashOut = parsed.cash && !parsed.incoming && account != null && cash != null && account != cash
         val item = PendingSms(
             key, sender, parsed.amount, parsed.merchant, at, bodyHash = hash, incoming = parsed.incoming, ipn = parsed.ipn,
             sent = parsed.sent, account = account,
             kind = if (cashOut) PendingSms.KIND_TRANSFER else PendingSms.KIND_NORMAL,
-            toAccount = if (cashOut) Accounts.CASH else null,
+            toAccount = if (cashOut) cash else null, cardRef = parsed.cardRef,
         )
         val fresh = dao.insertIfNew(item)
         val stored = if (fresh) item else dao.findSame(sender, hash, at)
@@ -68,10 +70,10 @@ object MessageIntake {
     /**
      * The message said what [rawAccount] holds now ([bank]). If that is more than the app expects, the account's opening
      * balance goes up by the difference (and a notification says so); if it is less, a "missing expense" card waits in To
-     * review. Only for QNB, HSBC and Telda, only for a recent message, and only once per message, newest first.
+     * review. Never for Cash, only for a recent message, and only once per message, newest first.
      */
     private suspend fun checkBalance(context: Context, rawAccount: String?, bank: Double, at: Long) {
-        val account = Accounts.normalize(rawAccount)?.takeIf { it in BalanceCheck.ACCOUNTS } ?: return
+        val account = Accounts.normalize(rawAccount)?.takeIf { !Accounts.isCash(it) } ?: return
         if (!BalanceCheck.fresh(at, System.currentTimeMillis())) return
         balanceLock.withLock {
             val prefs = Prefs(context)
@@ -79,7 +81,7 @@ object MessageIntake {
             prefs.setBalanceCheckedAt(account, at)
             val db = AppDatabase.get(context)
             val expenses = db.expenseDao().allNow()
-            val now = Calc.balances(Calc.entries(expenses), db.accountDao().allNow(), LocalDate.now()).first { it.name == account }
+            val now = Calc.balances(Calc.entries(expenses), db.accountDao().allNow(), LocalDate.now()).firstOrNull { it.name == account } ?: return
             val dao = db.pendingSmsDao()
             val waiting = dao.pendingNow()
             val expected = now.balance + BalanceCheck.waitingEffect(account, waiting, expenses)
@@ -98,7 +100,7 @@ object MessageIntake {
                     }
                     if (left > 0) {
                         val by = left / 100.0
-                        db.accountDao().upsert(AccountSetting(account, now.openingBalance + by, now.openingDay.toString()))
+                        db.accountDao().setOpening(account, now.openingBalance + by, now.openingDay.toString())
                         Alerts.note(
                             context, "balance-$account".hashCode(), "$account balance raised",
                             "$account says ${amountText(bank)} EGP, so the app's balance went up by ${amountText(by)} EGP to match",
@@ -124,7 +126,7 @@ object MessageIntake {
         }
     }
 
-    /** Money from QNB that turns up on HSBC or Telda is one transfer, not spending plus income. */
+    /** Money from the main account that turns up on another of your accounts is one transfer, not spending plus income. */
     private suspend fun pairTransfer(context: Context, item: PendingSms) {
         val db = AppDatabase.get(context)
         val dao = db.pendingSmsDao()
@@ -155,7 +157,7 @@ object MessageIntake {
         // Stored straight away (dismissed, so it never shows) so a second sighting of the message does nothing.
         val marker = PendingSms(
             key, sender, parsed.amount, parsed.merchant, at, status = PendingSms.DISMISSED, bodyHash = hash,
-            kind = PendingSms.KIND_REVERSAL, account = account,
+            kind = PendingSms.KIND_REVERSAL, account = account, cardRef = parsed.cardRef,
         )
         if (!dao.insertIfNew(marker)) {
             TrainingLog.record(context, source, logSender, text, at, hash, verdict, dao.findSame(sender, hash, at), channel)

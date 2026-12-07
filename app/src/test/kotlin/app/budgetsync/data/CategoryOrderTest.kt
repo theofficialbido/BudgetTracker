@@ -30,7 +30,7 @@ class CategoryOrderTest {
     }
 
     @Test fun encodeDecodeRoundTrip() {
-        val o = listOf("Food", "Going out", "Claude subscription")
+        val o = listOf("Food", "Dining out", "Subscriptions")
         assertEquals(o, CategoryOrder.decode(CategoryOrder.encode(o)))
         assertEquals(emptyList<String>(), CategoryOrder.decode(""))
     }

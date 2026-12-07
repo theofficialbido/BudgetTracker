@@ -1,14 +1,14 @@
 package app.budgetsync.data
 
 /**
- * Turns a raw merchant text from a bank message ("GEIDEA*DEUTSCH REST") into something readable ("Deutsch Rest").
+ * Turns a raw merchant text from a bank message ("GEIDEA*SAMPLE BISTRO") into something readable ("Sample Bistro").
  * Display only: stored descriptions are never rewritten, so the training log and matching keep the original text.
  *
  * - A payment-processor prefix up to and including a '*' is dropped when it is a known processor (Geidea, Kashier,
  *   Paymob, Fawry, …). Repeated prefixes go too.
  *   If nothing would be left, the text is kept.
  * - Runs of whitespace become one space; stray '*' at either end are trimmed.
- * - Words written entirely in capitals are put in Title Case ("DEUTSCH" -> "Deutsch", "AL-AHLY" -> "Al-Ahly"),
+ * - Words written entirely in capitals are put in Title Case ("SAMPLE" -> "Sample", "AL-SAMPLE" -> "Al-Sample"),
  *   except common acronyms (ATM, IPN, KFC, QNB, …) and words with digits. Mixed-case words and Arabic are left alone.
  */
 object MerchantName {
@@ -49,7 +49,7 @@ object MerchantName {
 
     /**
      * The name used to recognise the same place in different messages, for category suggestions: [clean], lower case, and
-     * a leading processor written as a word of its own dropped too ("Kashier C Z Coff", as Telda shows "KASHIER*C Z COFF").
+     * a leading processor written as a word of its own dropped too ("Kashier Sample Caf", as a wallet shows "KASHIER*SAMPLE CAF").
      * Never shown.
      */
     fun key(raw: String): String {
@@ -64,7 +64,7 @@ object MerchantName {
         if (letters.any { it.isLowerCase() } || letters.none { it.isUpperCase() }) return word   // mixed case or no case (Arabic)
         if (word.any { it.isDigit() }) return word
         if (word.trim('.', ',', ':', ';', '(', ')').uppercase() in ACRONYMS) return word
-        // Capitalise the first letter of each part, so "AL-AHLY" reads "Al-Ahly" and "O'NEILL" reads "O'neill".
+        // Capitalise the first letter of each part, so "AL-SAMPLE" reads "Al-Sample" and "O'NEILL" reads "O'neill".
         val out = StringBuilder(word.length)
         var startOfPart = true
         for (c in word) {

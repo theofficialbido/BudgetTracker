@@ -53,6 +53,16 @@ interface ExpenseDao {
 
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun delete(id: String): Int
+
+    /** Entries paid from, arriving in or moving to [account]. */
+    @Query("SELECT COUNT(*) FROM expenses WHERE account = :account COLLATE NOCASE OR toAccount = :account COLLATE NOCASE")
+    suspend fun countForAccount(account: String): Int
+
+    @Query("UPDATE expenses SET account = :to WHERE account = :from COLLATE NOCASE")
+    suspend fun renameAccountFrom(from: String, to: String)
+
+    @Query("UPDATE expenses SET toAccount = :to WHERE toAccount = :from COLLATE NOCASE")
+    suspend fun renameAccountTo(from: String, to: String)
 }
 
 @Dao
@@ -155,6 +165,13 @@ abstract class PendingSmsDao {
             "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} LIMIT 1"
     )
     abstract suspend fun findSame(sender: String, hash: Int, at: Long): PendingSms?
+
+    /** Follows an account's new name (or null when it is removed: the waiting items then ask for an account again). */
+    @Query("UPDATE pending_sms SET account = :to WHERE account = :from COLLATE NOCASE")
+    abstract suspend fun renameAccountFrom(from: String, to: String?)
+
+    @Query("UPDATE pending_sms SET toAccount = :to WHERE toAccount = :from COLLATE NOCASE")
+    abstract suspend fun renameAccountTo(from: String, to: String?)
 }
 
 @Dao
@@ -213,14 +230,37 @@ abstract class MessageLogDao {
 
 @Dao
 interface AccountDao {
-    @Query("SELECT * FROM accounts")
+    @Query("SELECT * FROM accounts ORDER BY position, name COLLATE NOCASE")
     fun all(): Flow<List<AccountSetting>>
 
-    @Query("SELECT * FROM accounts")
+    @Query("SELECT * FROM accounts ORDER BY position, name COLLATE NOCASE")
     suspend fun allNow(): List<AccountSetting>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(account: AccountSetting)
+
+    @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun find(name: String): AccountSetting?
+
+    /** Changes the opening balance and day only, keeping the account's place, hub mark and default category. */
+    @Query("UPDATE accounts SET openingBalance = :balance, openingDay = :day WHERE name = :name COLLATE NOCASE")
+    suspend fun setOpening(name: String, balance: Double, day: String): Int
+
+    /** Marks [name] as the main account and every other account as not. */
+    @Query("UPDATE accounts SET hub = (name = :name COLLATE NOCASE)")
+    suspend fun setHub(name: String)
+
+    @Query("UPDATE accounts SET defaultCategory = :category WHERE name = :name COLLATE NOCASE")
+    suspend fun setDefaultCategory(name: String, category: String)
+
+    @Query("UPDATE accounts SET defaultCategory = :to WHERE defaultCategory = :from COLLATE NOCASE")
+    suspend fun renameDefaultCategory(from: String, to: String)
+
+    @Query("UPDATE accounts SET position = :position WHERE name = :name COLLATE NOCASE")
+    suspend fun setPosition(name: String, position: Int)
+
+    @Query("DELETE FROM accounts WHERE name = :name COLLATE NOCASE")
+    suspend fun delete(name: String)
 }
 
 @Database(
@@ -228,7 +268,7 @@ interface AccountDao {
         Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class,
         AccountSetting::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -246,11 +286,46 @@ abstract class AppDatabase : RoomDatabase() {
         /** The tables BaseCamp gets a copy of; any change to them sends a new snapshot (after a short pause). */
         private val SYNCED_TABLES = arrayOf("expenses", "custom_categories", "plans", "month_closings", "accounts")
 
-        /** The four accounts start at 0 from the day accounts arrive (the update, or a fresh install). */
-        private fun seedAccounts(db: SupportSQLiteDatabase) {
-            val today = java.time.LocalDate.now().toString()
-            Accounts.ALL.forEach { name ->
-                db.execSQL("INSERT OR IGNORE INTO accounts (name, openingBalance, openingDay) VALUES (?, 0, ?)", arrayOf<Any>(name, today))
+        /**
+         * The starting accounts ([Accounts.defaults]) at 0 from the day accounts arrive (the update, or a fresh install).
+         * [withDetails] is false while the table still has only name, balance and day (the 8 to 9 update).
+         */
+        private fun seedAccounts(db: SupportSQLiteDatabase, withDetails: Boolean) {
+            Accounts.defaults(java.time.LocalDate.now()).forEach { a ->
+                if (withDetails) db.execSQL(
+                    "INSERT OR IGNORE INTO accounts (name, openingBalance, openingDay, position, hub, defaultCategory) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any>(a.name, a.openingBalance, a.openingDay, a.position, if (a.hub) 1 else 0, a.defaultCategory),
+                )
+                else db.execSQL(
+                    "INSERT OR IGNORE INTO accounts (name, openingBalance, openingDay) VALUES (?, ?, ?)",
+                    arrayOf<Any>(a.name, a.openingBalance, a.openingDay),
+                )
+            }
+        }
+
+        /** Reads the accounts straight from [db] into [Accounts], so code without a database handle sees the current list. */
+        private fun loadAccounts(db: SupportSQLiteDatabase) {
+            val list = ArrayList<AccountSetting>()
+            db.query("SELECT name, openingBalance, openingDay, position, hub, defaultCategory FROM accounts").use { c ->
+                while (c.moveToNext()) {
+                    list += AccountSetting(c.getString(0), c.getDouble(1), c.getString(2), c.getInt(3), c.getInt(4) != 0, c.getString(5) ?: "")
+                }
+            }
+            Accounts.use(list)
+        }
+
+        /**
+         * Accounts the user defines: each gets a place in the list, a main-account mark (the first one, as before) and an
+         * optional default category. Waiting items get the card or account number their message named.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN hub INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN defaultCategory TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE accounts SET position = rowid")
+                db.execSQL("UPDATE accounts SET hub = 1 WHERE rowid = (SELECT MIN(rowid) FROM accounts)")
+                db.execSQL("ALTER TABLE pending_sms ADD COLUMN cardRef TEXT NOT NULL DEFAULT ''")
             }
         }
 
@@ -263,9 +338,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Accounts and reversals. Entries get the account they moved (none for the ones already saved, so balances only count
-         * what comes after), where the money went, and how they were made (LEGACY for the rows imported from Budget.xlsx,
+         * what comes after), where the money went, and how they were made (LEGACY for rows imported by early versions,
          * MANUAL for the rest). Waiting items get what they offer (kind), their account and the saved entry they are about.
-         * Adds the opening balances of the four accounts.
+         * Adds the accounts table with the starting accounts.
          */
         val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -283,7 +358,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS `accounts` (`name` TEXT NOT NULL, `openingBalance` REAL NOT NULL, " +
                         "`openingDay` TEXT NOT NULL, PRIMARY KEY(`name`))"
                 )
-                seedAccounts(db)
+                seedAccounts(db, withDetails = false)
             }
         }
 
@@ -323,7 +398,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /** Drops the columns that tracked what was sent to the laptop. Every row is kept. */
+        /** Drops the columns that tracked what was sent to the computer. Every row is kept. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -389,15 +464,19 @@ abstract class AppDatabase : RoomDatabase() {
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                        MIGRATION_8_9, MIGRATION_9_10,
+                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                     )
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db)
+                        override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db, withDetails = true)
+                        override fun onOpen(db: SupportSQLiteDatabase) { runCatching { loadAccounts(db) } }
                     })
                     .build()
                 // Every change to the budget, from any screen, Jarvis or a bank message, queues a copy for BaseCamp.
                 db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(SYNCED_TABLES) {
-                    override fun onInvalidated(tables: Set<String>) { runCatching { BaseCampSync.changed(app) } }
+                    override fun onInvalidated(tables: Set<String>) {
+                        if ("accounts" in tables) runCatching { loadAccounts(db.openHelper.readableDatabase) }
+                        runCatching { BaseCampSync.changed(app) }
+                    }
                 })
                 db.also { instance = it }
             }

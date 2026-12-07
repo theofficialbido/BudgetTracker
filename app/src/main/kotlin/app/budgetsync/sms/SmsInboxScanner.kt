@@ -5,13 +5,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import app.budgetsync.data.Accounts
 import app.budgetsync.data.Prefs
 import app.budgetsync.data.TrainingLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 object SmsInboxScanner {
-    /** Raised when the parser learns a new kind of message, so the last week of the inbox is read again once. 2: QNB "IPN transfer sent". */
+    /** Raised when the parser learns a new kind of message, so the last week of the inbox is read again once. 2: "IPN transfer sent" messages. */
     const val PARSER_VERSION = 2
 
     private val inbox = Uri.parse("content://sms/inbox")
@@ -23,12 +24,13 @@ object SmsInboxScanner {
 
     /**
      * Turn one message into a pending item if it comes from a chosen sender and looks like spending, or incoming money when
-     * that is on, or handle it as a reversal. The item carries the account chosen for the sender in Settings.
+     * that is on, or handle it as a reversal. The item carries the account linked to its card number or chosen for the sender.
      */
     suspend fun consider(context: Context, sender: String, body: String, receivedAt: Long) {
         val prefs = Prefs(context)
         if (prefs.senders.none { sameSender(it, sender) }) return
         val verdict = SmsParser.analyze(body, includeIncoming = prefs.smsIncome)
+        Accounts.refresh(context)   // the sender's and card's accounts are checked against the current list
         // The broadcast and the inbox record the same message with slightly different times, so the time is not part of
         // the identity: same sender and same text within a few minutes is one message, however many times it is seen.
         val hash = body.trim().hashCode()

@@ -16,7 +16,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Packs the training log and what it needs to make sense of it into one zip (a small folder once unzipped):
+ * Packs the message log (called the training log in code) and what it needs to make sense of it into one zip (a small folder once unzipped):
  * messages.jsonl, entries.csv, categories.json, settings.json and a README. The BaseCamp address and pairing code are
  * never included. The zip is made in the app's cache and handed to Android's share sheet; nothing is written anywhere
  * other apps can read until you choose where it goes.
@@ -85,21 +85,21 @@ object TrainingExport {
         file
     }
 
-    /** Opens the share sheet for [file] (Save to Files, Drive, Quick Share to the laptop...). */
+    /** Opens the share sheet for [file] (Save to Files, Drive, Quick Share...). */
     fun share(context: Context, file: File) {
         val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND)
             .setType("application/zip")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "Export training log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, "Export message log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun csv(v: String) = if (v.any { it == ',' || it == '"' || it == '\n' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
 
     private val README = """
-        Budget Tracker training log
-        ===========================
+        BudgetSync message log
+        ======================
 
         messages.jsonl  One bank SMS (from the ticked senders) or Telda notification per line, oldest first.
           source         SMS or TELDA

@@ -10,14 +10,14 @@ import javax.crypto.spec.SecretKeySpec
  *
  * The phone sends `X-BC-Time`, `X-BC-Nonce` and `X-BC-Sig` = HMAC-SHA256(code, method \n path \n time \n nonce \n
  * sha256(body)). BaseCamp answers with `X-BC-Proof` = HMAC-SHA256(code, "reply" \n nonce), so a device that does not know
- * the code can neither talk to BaseCamp nor pose as it. Kept identical in BaseCamp, ToDo and Budget Tracker.
+ * the code can neither talk to BaseCamp nor pose as it. Kept identical in BaseCamp and the companion apps.
  */
 object RequestSigner {
     const val TIME = "X-BC-Time"
     const val NONCE = "X-BC-Nonce"
     const val SIG = "X-BC-Sig"
     const val PROOF = "X-BC-Proof"
-    /** How far the phone's clock may be from the laptop's. */
+    /** How far the phone's clock may be from the computer's. */
     const val MAX_SKEW_MS = 10 * 60 * 1000L
 
     /** The code as typed, without case, dashes or spaces. */

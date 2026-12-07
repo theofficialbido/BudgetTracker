@@ -12,25 +12,25 @@ class AlertRulesTest {
     private fun line(name: String, status: String) = CategorySummary(name, 100.0, 90.0, 0.9, status)
 
     @Test fun aStepUpIsAnnouncedOnce() {
-        val first = AlertRules.newlyReached(emptyMap(), oct, listOf(line("Going out", "WATCH"), line("Breakfast", "OK")))
-        assertEquals(listOf("Going out"), first.map { it.name })
-        val remembered = AlertRules.nextState(emptyMap(), oct, listOf(line("Going out", "WATCH"), line("Breakfast", "OK")))
+        val first = AlertRules.newlyReached(emptyMap(), oct, listOf(line("Dining out", "WATCH"), line("Groceries", "OK")))
+        assertEquals(listOf("Dining out"), first.map { it.name })
+        val remembered = AlertRules.nextState(emptyMap(), oct, listOf(line("Dining out", "WATCH"), line("Groceries", "OK")))
         // still WATCH: quiet. Then OVER: announced again.
-        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Going out", "WATCH"))).isEmpty())
-        assertEquals(listOf("Going out"), AlertRules.newlyReached(remembered, oct, listOf(line("Going out", "OVER"))).map { it.name })
+        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Dining out", "WATCH"))).isEmpty())
+        assertEquals(listOf("Dining out"), AlertRules.newlyReached(remembered, oct, listOf(line("Dining out", "OVER"))).map { it.name })
     }
 
     @Test fun droppingBackAndOkAreQuiet() {
-        val remembered = mapOf("2026-10|Going out" to "OVER")
-        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Going out", "WATCH"))).isEmpty())
-        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Going out", "OK"))).isEmpty())
+        val remembered = mapOf("2026-10|Dining out" to "OVER")
+        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Dining out", "WATCH"))).isEmpty())
+        assertTrue(AlertRules.newlyReached(remembered, oct, listOf(line("Dining out", "OK"))).isEmpty())
     }
 
     @Test fun aNewMonthStartsFresh() {
-        val old = mapOf("2026-09|Going out" to "OVER")
-        assertEquals(1, AlertRules.newlyReached(old, oct, listOf(line("Going out", "WATCH"))).size)
+        val old = mapOf("2026-09|Dining out" to "OVER")
+        assertEquals(1, AlertRules.newlyReached(old, oct, listOf(line("Dining out", "WATCH"))).size)
         // last month's remembered statuses are dropped
-        assertEquals(setOf("2026-10|Going out"), AlertRules.nextState(old, oct, listOf(line("Going out", "WATCH"))).keys)
+        assertEquals(setOf("2026-10|Dining out"), AlertRules.nextState(old, oct, listOf(line("Dining out", "WATCH"))).keys)
     }
 
     @Test fun unplannedSpendingIsNotAnAlert() {

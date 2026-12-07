@@ -36,14 +36,19 @@ object AccountLooks {
     const val KIND_PHOTO = "photo"
     val KINDS = listOf(KIND_ICON, KIND_EMOJI, KIND_APP, KIND_PHOTO)
 
-    /** Plain icons only, no bank artwork: banks get a bank, Telda a card, Cash a wallet. */
-    fun default(account: String): AccountLook = when (Accounts.normalize(account)) {
-        Accounts.QNB -> AccountLook("account_balance", "purple")
-        Accounts.HSBC -> AccountLook("account_balance", "crimson")
-        Accounts.TELDA -> AccountLook("credit_card", "cyan")
-        Accounts.CASH -> AccountLook("account_balance_wallet", "amber")
-        else -> AccountLook("account_balance", "graphite")
+    /**
+     * Plain icons only, no bank artwork: Cash gets an amber wallet, a name that sounds like a card or wallet app a card, every
+     * other account a bank. The colour comes from the name, so accounts look different without anyone choosing.
+     */
+    fun default(account: String): AccountLook {
+        val name = account.trim()
+        if (Accounts.isCash(name)) return AccountLook("account_balance_wallet", "amber")
+        val icon = if (CARD_WORDS.any { name.contains(it, ignoreCase = true) }) "credit_card" else "account_balance"
+        val palette = COLORS.filter { it != "amber" }
+        return AccountLook(icon, palette[Math.floorMod(name.lowercase().hashCode(), palette.size)])
     }
+
+    private val CARD_WORDS = listOf("card", "wallet", "telda", "prepaid", "credit")
 
     /**
      * The stored choice, falling back to the default for anything missing or no longer offered. A kind whose data is
@@ -119,11 +124,14 @@ object AccountEmoji {
 data class InstalledApp(val packageName: String, val label: String)
 
 object AccountApps {
-    /** Known bank apps on this phone. */
+    /**
+     * Official apps of supported banks and wallets, by a word an account named after them contains. Only used to suggest
+     * "use the bank app's icon" in the look picker; nothing is chosen for the user.
+     */
     val KNOWN = mapOf(
-        Accounts.QNB to listOf("com.qnbalahli.bebasata"),
-        Accounts.HSBC to listOf("com.htsu.hsbcpersonalbanking"),
-        Accounts.TELDA to listOf("io.telda.app"),
+        "QNB" to listOf("com.qnbalahli.bebasata"),
+        "HSBC" to listOf("com.htsu.hsbcpersonalbanking"),
+        "Telda" to listOf("io.telda.app"),
     )
 
     private val FINANCE_WORDS = listOf(
@@ -133,8 +141,9 @@ object AccountApps {
 
     /** Higher is a better suggestion for [account]: its known package (3), its name in the label or package (2), any bank-like app (1). */
     fun score(account: String, app: InstalledApp): Int {
-        val name = Accounts.normalize(account) ?: account.trim()
-        if (KNOWN[name]?.any { it.equals(app.packageName, ignoreCase = true) } == true) return 3
+        val name = account.trim()
+        val known = KNOWN.filterKeys { name.contains(it, ignoreCase = true) }.values.flatten()
+        if (known.any { it.equals(app.packageName, ignoreCase = true) }) return 3
         if (name.isNotEmpty() && (app.label.contains(name, ignoreCase = true) || app.packageName.contains(name, ignoreCase = true))) return 2
         if (FINANCE_WORDS.any { app.label.contains(it, ignoreCase = true) || app.packageName.contains(it, ignoreCase = true) }) return 1
         return 0

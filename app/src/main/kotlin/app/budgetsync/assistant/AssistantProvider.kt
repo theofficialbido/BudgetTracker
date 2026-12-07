@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import app.budgetsync.data.Accounts
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
 import app.budgetsync.data.Calc
@@ -31,9 +32,9 @@ import java.time.YearMonth
  * - `recentExpenses` (extras `n` Int, default 10, max 100): json `[{id, date, category, description, amount, account}]`,
  *   newest first. category "Transfer" is a move between two of your accounts, not spending.
  * - `addExpense` (extras `date` "yyyy-MM-dd" default today, `category` required (case-insensitive match, else ok=false
- *   listing valid names), `description` optional, `amount` Double required > 0, `account` optional: QNB, HSBC, Telda or Cash,
- *   case-insensitive, else ok=false; when left out, the account last used for that kind): json `{id}`.
- * - `listAccounts`: json `[{name, hub, balance, openingBalance, openingDay}]`, the four accounts in order (QNB is the hub),
+ *   listing valid names), `description` optional, `amount` Double required > 0, `account` optional: the name of one of
+ *   the user's accounts, case-insensitive, else ok=false listing valid names; when left out, the account last used for that kind): json `{id}`.
+ * - `listAccounts`: json `[{name, hub, balance, openingBalance, openingDay}]`, the user's accounts in order (hub marks the main account),
  *   with the balance the app shows.
  * - anything else: ok=false, error "unknown method".
  */
@@ -49,9 +50,9 @@ class AssistantProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         // call() is not covered by the provider's android:permission, so check here. SecurityException propagates.
-        context!!.enforceCallingPermission(PERMISSION, "Jarvis access only")
+        context!!.enforceCallingPermission(PERMISSION, "assistant access only")
         return try {
-            val json = runBlocking { dispatch(method, extras) } ?: return fail("unknown method")
+            val json = runBlocking { Accounts.refresh(context!!); dispatch(method, extras) } ?: return fail("unknown method")
             Bundle().apply { putBoolean("ok", true); putString("json", json) }
         } catch (e: ApiError) {
             fail(e.message ?: "error")
@@ -104,7 +105,7 @@ class AssistantProvider : ContentProvider() {
         Calc.planMap(db.planDao().allNow()), Prefs(context!!).monthBounds,
     )
 
-    /** Left to spend: the total of the four accounts, the same figure as Home. */
+    /** Left to spend: the total of the accounts, the same figure as Home. */
     private suspend fun leftToSpend(): Double = Calc.totalBalance(Calc.entries(db.expenseDao().allNow()), db.accountDao().allNow(), LocalDate.now())
 
     private suspend fun emojis() = Calc.emojiMap(db.customCategoryDao().allNow())

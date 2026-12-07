@@ -87,7 +87,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.budgetsync.MainViewModel
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Amounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.Entry
@@ -116,15 +115,18 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     val savedIds = remember(entries) { entries.map { it.key }.toSet() }
     val known = remember(entries) { ReviewLogic.merchantCategories(entries) }
     val duplicates = remember(pending) { ReviewLogic.duplicateKeys(pending) }
+    val accountRows = LocalAccounts.current
 
     // The values each card holds. Untouched cards use their starting values, remembered so they do not shift while you work.
     val edits = remember { mutableStateMapOf<String, ReviewDraft>() }
     val starts = remember { HashMap<String, ReviewDraft>() }
     fun draftOf(p: PendingSms): ReviewDraft = edits[p.key] ?: starts.getOrPut(p.key) {
-        // The account comes from the message or its sender's setting, never a guess: a card without one waits for a choice.
-        val account = p.account ?: vm.senderAccount(p.sender)
+        // The account comes from the message (its linked card number or its sender's setting), never a guess: a card without
+        // one waits for a choice.
+        val account = p.account ?: vm.cardAccount(p.cardRef) ?: vm.senderAccount(p.sender)
+        val usual = account?.let { a -> accountRows.firstOrNull { it.name.equals(a, ignoreCase = true) } }?.defaultCategory
         val category =
-            if (p.incoming || p.isTransfer) Calc.OTHER else ReviewLogic.suggestCategory(p.merchant, known, categories, account)
+            if (p.incoming || p.isTransfer) Calc.OTHER else ReviewLogic.suggestCategory(p.merchant, known, categories, usual)
         ReviewLogic.initialDraft(p, account, category)
     }
 
@@ -567,9 +569,10 @@ private fun Editor(
     onTransferPair: () -> Unit,
     onFixBalance: () -> Unit,
 ) {
+    val hub = hubAccount()
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "${p.sender}, " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.receivedAt)),
+            "${p.sender}, " + (if (p.cardRef.isNotEmpty()) "card ••${p.cardRef}, " else "") + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.receivedAt)),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // The bank said this account holds less than the app expected: an expense was probably never entered.
@@ -595,7 +598,7 @@ private fun Editor(
                 Modifier.fillMaxWidth().background(transferColor().copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("This is a transfer from ${Accounts.HUB} to ${p.toAccount}", fontWeight = FontWeight.SemiBold)
+                Text("This is a transfer from $hub to ${p.toAccount}", fontWeight = FontWeight.SemiBold)
                 Text(
                     "It matches ${entrySummary(paired)}, already saved. Saying yes turns that into the transfer; nothing new is added.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -672,7 +675,7 @@ private fun Editor(
                 onClick = {
                     // the other account is picked on the card; this message's account stays on its side
                     if (d.mode == ReviewMode.INCOME) {
-                        onDraft(d.copy(mode = ReviewMode.TRANSFER, to = d.account, from = if (d.account != Accounts.HUB) Accounts.HUB else null))
+                        onDraft(d.copy(mode = ReviewMode.TRANSFER, to = d.account, from = if (d.account != hub) hub else null))
                     } else {
                         onDraft(d.copy(mode = ReviewMode.TRANSFER, from = d.account, to = null))
                     }
@@ -681,7 +684,7 @@ private fun Editor(
             ) {
                 Icon(Icons.Default.SwapHoriz, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("It's a transfer between my accounts")
+                Text("It's a transfer between your accounts")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -700,7 +703,7 @@ private fun Editor(
 }
 
 /**
- * A reversal whose transaction was already saved: "Reversal of 500 EGP. Delete the matching expense (Dinner, Talabat, 28 Nov)?"
+ * A reversal whose transaction was already saved: "Reversal of 500 EGP. Delete the matching expense (Dinner, Sample Cafe, 28 Nov)?"
  * Delete removes that expense; Keep only puts the card away. Never part of a bulk action and not swipeable.
  */
 @Composable
@@ -729,7 +732,7 @@ private fun ReversalCard(p: PendingSms, expense: Entry?, onDelete: () -> Unit, o
     }
 }
 
-/** "Dinner, Talabat, 28 Nov". */
+/** "Dinner, Sample Cafe, 28 Nov". */
 private fun entrySummary(e: Entry): String = listOf(
     e.description.ifBlank { e.category },
     e.place.takeIf { it.isNotBlank() && !it.equals(e.description, ignoreCase = true) },

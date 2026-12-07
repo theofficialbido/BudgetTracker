@@ -392,7 +392,7 @@ private fun CheckDot(color: Color, modifier: Modifier = Modifier) {
 
 
 /**
- * One account as a small tile: its badge, name and balance. Home shows the four side by side; the look picker uses one
+ * One account as a small tile: its badge, name and balance. Home shows them side by side; the look picker uses one
  * as its live preview ([look], with [photo] for a picked photo not saved yet). The balance shrinks to fit rather than
  * being cut off.
  */

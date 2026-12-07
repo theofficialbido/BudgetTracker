@@ -44,14 +44,14 @@ object ReviewLogic {
         category = category,
         account = startAccount,
         from = if (p.isTransfer) p.account ?: Accounts.HUB else null,
-        to = if (p.isTransfer) p.toAccount ?: Accounts.CASH else null,
+        to = if (p.isTransfer) p.toAccount ?: Accounts.cash ?: Accounts.ALL.firstOrNull { it != (p.account ?: Accounts.HUB) } else null,
     )
 
     /** The starting description (prefill only; the stored merchant stays raw). */
     fun startDescription(p: PendingSms): String {
         val name = MerchantName.clean(p.merchant)
         return when {
-            p.isTransfer && p.toAccount == Accounts.CASH && p.merchant.isBlank() -> "Cash withdrawal"
+            p.isTransfer && Accounts.isCash(p.toAccount) && p.merchant.isBlank() -> "Cash withdrawal"
             p.isTransfer -> name
             p.incoming -> when {
                 p.ipn && name.isNotBlank() -> "IPN from $name"
@@ -113,17 +113,14 @@ object ReviewLogic {
     /** Names shorter than this are never matched by their start alone. */
     private const val MIN_PREFIX = 5
 
-    /** Where spending from each account usually goes, for a merchant never seen before. */
-    val ACCOUNT_CATEGORIES = mapOf(Accounts.QNB to "Going out", Accounts.TELDA to "Breakfast", Accounts.HSBC to "Moto")
-
     /**
      * The category to start a spending item on: what was used last for this merchant if it still exists; else the usual
-     * category for [account] ([ACCOUNT_CATEGORIES]) if it exists; else Other.
-     * Banks cut names short in different places (Telda "Ben H Fo", QNB "PAYMOB-*Ben H for proj"), so when no name matches
+     * [accountCategory] (the default category of the account it was paid from, set in Settings) if it exists; else Other.
+     * Banks cut names short in different places ("Sample Ca" and "PAYMOB-*Sample Cafe Mall"), so when no name matches
      * exactly, a known name that one of them starts with counts too, the longest first.
      */
-    fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>, account: String? = null): String {
-        val usual = Accounts.normalize(account)?.let { ACCOUNT_CATEGORIES[it] }
+    fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>, accountCategory: String? = null): String {
+        val usual = accountCategory?.takeIf { it.isNotBlank() }
         val fallback = usual?.let { u -> categories.firstOrNull { it.equals(u, ignoreCase = true) } }
             ?: categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
         val key = MerchantName.key(merchant)

@@ -36,18 +36,22 @@ data class Expense(
 }
 
 /**
- * The opening balance of one of the four fixed accounts and the day it applies from: the balance is this plus everything
- * dated on or after that day. Kept in its own table (not Prefs) so a change is noticed like any other data change and sent
- * to BaseCamp.
+ * One of the user's accounts: its name, opening balance and the day that applies from (the balance is this plus everything
+ * dated on or after that day), its place in the list, whether it is the main account ([hub]) and the category new places
+ * paid from it start on ([defaultCategory], empty for none). Kept in its own table (not Prefs) so a change is noticed like
+ * any other data change and sent to BaseCamp.
  */
 @Entity(tableName = "accounts")
 data class AccountSetting(
     @PrimaryKey val name: String,
     val openingBalance: Double,
     val openingDay: String,    // yyyy-MM-dd
+    @ColumnInfo(defaultValue = "0") val position: Int = 0,
+    @ColumnInfo(defaultValue = "0") val hub: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val defaultCategory: String = "",
 )
 
-/** What you chose when a month ended: [reset] true means "invest or treat myself and start the next month at 0". */
+/** A month-end decision from earlier versions (no longer used; kept so the stored rows stay readable): [reset] true started the next month at 0. */
 @Entity(tableName = "month_closings")
 data class MonthClosing(
     @PrimaryKey val month: String,     // yyyy-MM

@@ -112,7 +112,6 @@ object Alerts {
     suspend fun evaluate(context: Context, notify: Boolean = true) {
         val prefs = Prefs(context)
         if (!prefs.alertsCategory && !prefs.alertsReminder && notify) return
-        LegacyImport.run(context)
         val db = AppDatabase.get(context)
         val entries = Calc.entries(db.expenseDao().allNow())
         val now = java.time.LocalDateTime.now()

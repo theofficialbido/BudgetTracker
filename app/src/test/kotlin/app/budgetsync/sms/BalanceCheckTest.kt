@@ -35,12 +35,12 @@ class BalanceCheckTest {
     }
 
     @Test fun readsArabicBalances() {
-        assertEquals(1500.0, SmsParser.findBalance("تم خصم 250 جنيه من حسابك لدى كارفور. رصيدك الحالي 1,500 جنيه")!!, 0.001)
+        assertEquals(1500.0, SmsParser.findBalance("تم خصم 250 جنيه من حسابك لدى المتجر. رصيدك الحالي 1,500 جنيه")!!, 0.001)
         assertEquals(820.25, SmsParser.findBalance("عملية شراء بمبلغ 30 ج.م. الرصيد المتاح: ج.م ٨٢٠٫٢٥")!!, 0.001)
     }
 
     @Test fun noBalanceWhenTheFigureIsSomethingElse() {
-        assertNull(SmsParser.findBalance("Purchase of EGP 250.50 at CARREFOUR MAADI on 12/09 with card ending 1234"))
+        assertNull(SmsParser.findBalance("Purchase of EGP 250.50 at SAMPLE MARKET on 12/09 with card ending 1234"))
         assertNull(SmsParser.findBalance("Your Telda balance has been topped up with EGP 500"))
         assertNull(SmsParser.findBalance("Balance on 28/11/2026 for account **1234"))
         assertNull(SmsParser.findBalance("Purchase EGP 100 at X. Available limit EGP 9,000"))
@@ -50,7 +50,7 @@ class BalanceCheckTest {
         val p = SmsParser.parse("Your account was debited with LE 1,200 at Amazon. Balance: LE 5,000")!!
         assertEquals(1200.0, p.amount, 0.001)
         assertEquals(5000.0, p.balance!!, 0.001)
-        assertNull(SmsParser.parse("Purchase of EGP 250.50 at CARREFOUR")!!.balance)
+        assertNull(SmsParser.parse("Purchase of EGP 250.50 at SAMPLE MARKET")!!.balance)
     }
 
     // ---- comparing -----------------------------------------------------------------------------------------------
@@ -69,38 +69,38 @@ class BalanceCheckTest {
 
     @Test fun theWaitingMessageItselfCounts() {
         // app says 1,000 before the purchase; the bank says 900 after a 100 purchase that is still waiting: nothing is off
-        val waiting = listOf(card("a", 100.0, "QNB"))
-        val expected = 1000.0 + BalanceCheck.waitingEffect("QNB", waiting, emptyList(), zone)
+        val waiting = listOf(card("a", 100.0, "Main account"))
+        val expected = 1000.0 + BalanceCheck.waitingEffect("Main account", waiting, emptyList(), zone)
         assertEquals(BalanceCheck.Result.Same, BalanceCheck.compare(900.0, expected))
     }
 
     @Test fun waitingEffectFollowsEachKindOfCard() {
-        val expense = saved("e1", 70.0, "QNB", source = Expense.SOURCE_SMS)
+        val expense = saved("e1", 70.0, "Main account", source = Expense.SOURCE_SMS)
         val pending = listOf(
-            card("spend", 100.0, "QNB"),
-            card("in", 500.0, "QNB", incoming = true),
-            card("cash", 200.0, "QNB", kind = PendingSms.KIND_TRANSFER, toAccount = "Cash"),
-            card("toQnb", 40.0, "HSBC", kind = PendingSms.KIND_TRANSFER, toAccount = "QNB"),
-            card("rev", 70.0, "QNB", kind = PendingSms.KIND_REVERSAL, matched = "e1"),
-            card("miss", 30.0, "QNB", kind = PendingSms.KIND_MISSING),
-            card("other", 999.0, "HSBC"),
-            card("done", 999.0, "QNB", status = PendingSms.CONFIRMED),
+            card("spend", 100.0, "Main account"),
+            card("in", 500.0, "Main account", incoming = true),
+            card("cash", 200.0, "Main account", kind = PendingSms.KIND_TRANSFER, toAccount = "Cash"),
+            card("toMain", 40.0, "Savings", kind = PendingSms.KIND_TRANSFER, toAccount = "Main account"),
+            card("rev", 70.0, "Main account", kind = PendingSms.KIND_REVERSAL, matched = "e1"),
+            card("miss", 30.0, "Main account", kind = PendingSms.KIND_MISSING),
+            card("other", 999.0, "Savings"),
+            card("done", 999.0, "Main account", status = PendingSms.CONFIRMED),
         )
-        assertEquals(-100.0 + 500 - 200 + 40 + 70 - 30, BalanceCheck.waitingEffect("QNB", pending, listOf(expense), zone), 0.001)
-        assertEquals(-999.0 - 40, BalanceCheck.waitingEffect("HSBC", pending, listOf(expense), zone), 0.001)
+        assertEquals(-100.0 + 500 - 200 + 40 + 70 - 30, BalanceCheck.waitingEffect("Main account", pending, listOf(expense), zone), 0.001)
+        assertEquals(-999.0 - 40, BalanceCheck.waitingEffect("Savings", pending, listOf(expense), zone), 0.001)
     }
 
     @Test fun aMessageAlreadyTypedInByHandIsNotCountedTwice() {
-        val pending = listOf(card("a", 100.0, "QNB"))
+        val pending = listOf(card("a", 100.0, "Main account"))
         // typed in by hand: the app's balance already has it
-        assertEquals(0.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("m", 100.0, "QNB")), zone), 0.001)
+        assertEquals(0.0, BalanceCheck.waitingEffect("Main account", pending, listOf(saved("m", 100.0, "Main account")), zone), 0.001)
         // saved from another bank message (two coffees of the same price): still counted
-        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("s", 100.0, "QNB", source = Expense.SOURCE_SMS)), zone), 0.001)
+        assertEquals(-100.0, BalanceCheck.waitingEffect("Main account", pending, listOf(saved("s", 100.0, "Main account", source = Expense.SOURCE_SMS)), zone), 0.001)
         // a different account or an old one: still counted
-        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("h", 100.0, "HSBC")), zone), 0.001)
-        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", pending, listOf(saved("o", 100.0, "QNB", date = day.minusDays(5))), zone), 0.001)
+        assertEquals(-100.0, BalanceCheck.waitingEffect("Main account", pending, listOf(saved("h", 100.0, "Savings")), zone), 0.001)
+        assertEquals(-100.0, BalanceCheck.waitingEffect("Main account", pending, listOf(saved("o", 100.0, "Main account", date = day.minusDays(5))), zone), 0.001)
         // one typed-in entry covers only one waiting message
-        val two = listOf(card("a", 100.0, "QNB"), card("b", 100.0, "QNB"))
-        assertEquals(-100.0, BalanceCheck.waitingEffect("QNB", two, listOf(saved("m", 100.0, "QNB")), zone), 0.001)
+        val two = listOf(card("a", 100.0, "Main account"), card("b", 100.0, "Main account"))
+        assertEquals(-100.0, BalanceCheck.waitingEffect("Main account", two, listOf(saved("m", 100.0, "Main account")), zone), 0.001)
     }
 }

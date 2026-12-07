@@ -202,6 +202,21 @@ fun transferColor(): Color = if (isSystemInDarkTheme()) Color(0xFFB0BEC5) else C
 /** The icon and colour chosen for each account, by name. Provided once for the whole app from [MainViewModel.accountLooks]. */
 val LocalAccountLooks = compositionLocalOf { emptyMap<String, AccountLook>() }
 
+/** The user's accounts in their order (Settings, Accounts). Provided once for the whole app. */
+val LocalAccounts = compositionLocalOf { Accounts.current }
+
+/** The account names in their order. */
+@Composable
+fun accountNames(): List<String> = LocalAccounts.current.map { it.name }
+
+/** The main account. */
+@Composable
+fun hubAccount(): String = Accounts.hubOf(LocalAccounts.current)
+
+/** The account named Cash, if there is one. */
+@Composable
+fun cashAccount(): String? = LocalAccounts.current.firstOrNull { Accounts.isCash(it.name) }?.name
+
 /** One icon the user can pick for an account: its stored id, the Material Symbols Rounded glyph, and a spoken name. */
 data class AccountIconChoice(val id: String, val icon: ImageVector, val label: String)
 
@@ -256,7 +271,7 @@ fun accountColorChoice(id: String): AccountColorChoice = AccountColorChoices.fir
 @Composable
 fun accountLook(account: String): AccountLook {
     val looks = LocalAccountLooks.current
-    return looks[account] ?: Accounts.normalize(account)?.let { looks[it] } ?: AccountLooks.default(account)
+    return looks[account] ?: looks.entries.firstOrNull { it.key.equals(account.trim(), ignoreCase = true) }?.value ?: AccountLooks.default(account)
 }
 
 /** The colour of a look in the current theme. */
@@ -340,10 +355,10 @@ fun AccountBadge(
     }
 }
 
-/** "QNB → HSBC". */
+/** "Main account → Cash". */
 fun transferLabel(from: String?, to: String?): String = "${from ?: "?"} → ${to ?: "?"}"
 
-/** "QNB → HSBC" with each account's small icon in its colour, for rows and cards. */
+/** "Main account → Cash" with each account's small icon in its colour, for rows and cards. */
 @Composable
 fun TransferLabel(
     from: String?, to: String?, modifier: Modifier = Modifier,
@@ -360,7 +375,7 @@ fun TransferLabel(
     }
 }
 
-/** The account's badge-sized icon and name, e.g. in an entry row: "[icon] QNB". */
+/** The account's badge-sized icon and name, e.g. in an entry row: "[icon] Cash". */
 @Composable
 fun AccountLabel(account: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelMedium, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -371,14 +386,14 @@ fun AccountLabel(account: String, modifier: Modifier = Modifier, style: TextStyl
 }
 
 /**
- * The four accounts as a row of chips, each with its chosen icon in its colour. [disabled] greys one out, for example
+ * The accounts as a row of chips, each with its chosen icon in its colour. [disabled] greys one out, for example
  * the From account in a To row.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountChips(selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, disabled: String? = null) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Accounts.ALL.forEach { a ->
+        accountNames().forEach { a ->
             val enabled = a != disabled
             FilterChip(
                 selected = a == selected, onClick = { onSelect(a) }, enabled = enabled, label = { Text(a) },
@@ -393,9 +408,14 @@ fun AccountChips(selected: String?, onSelect: (String) -> Unit, modifier: Modifi
 fun categoryIcon(category: String): ImageVector = when (category) {
     MainViewModel.INCOME -> Icons.Rounded.Payments
     MainViewModel.TRANSFER -> Icons.Rounded.SwapHoriz
-    "Claude subscription" -> Icons.Rounded.AutoAwesome
-    "Breakfast" -> Icons.Rounded.BreakfastDining
-    "Going out" -> Icons.Rounded.Restaurant
+    "Groceries" -> Icons.Rounded.LocalGroceryStore
+    "Dining out" -> Icons.Rounded.Restaurant
+    "Transport" -> Icons.Rounded.DirectionsCar
+    "Bills" -> Icons.Rounded.Receipt
+    "Shopping" -> Icons.Rounded.ShoppingBag
+    "Health" -> Icons.Rounded.LocalHospital
+    "Entertainment" -> Icons.Rounded.Movie
+    "Subscriptions" -> Icons.Rounded.Autorenew
     "Other" -> Icons.Rounded.MoreHoriz
     else -> Icons.Rounded.ShoppingBag
 }

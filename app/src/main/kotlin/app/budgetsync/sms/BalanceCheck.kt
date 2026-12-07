@@ -1,6 +1,5 @@
 package app.budgetsync.sms
 
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.Expense
 import app.budgetsync.data.PendingSms
@@ -10,7 +9,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
- * Compares the balance a QNB, HSBC or Telda message reports with what the app expects that account to hold.
+ * Compares the balance a bank or wallet message reports with what the app expects that account to hold.
  *
  * What the app expects is its balance plus everything still waiting in To review for that account: the message that carried
  * the balance is itself still waiting, and the bank's figure already includes it. A waiting card that looks like an entry you
@@ -28,9 +27,6 @@ object BalanceCheck {
 
     /** Only a message this recent is compared: an old one (an inbox look-back) says nothing about the balance now. */
     const val FRESH_MS = 30 * 60 * 1000L
-
-    /** The accounts whose messages report a balance. Cash has no bank. */
-    val ACCOUNTS = setOf(Accounts.QNB, Accounts.HSBC, Accounts.TELDA)
 
     private val TYPED_IN = setOf(Expense.SOURCE_MANUAL, Expense.SOURCE_QUICK_ADD, Expense.SOURCE_ASSISTANT)
 
@@ -57,7 +53,7 @@ object BalanceCheck {
     fun waitingEffect(
         account: String, pending: List<PendingSms>, expenses: List<Expense>, zone: ZoneId = ZoneId.systemDefault(),
     ): Double {
-        fun on(a: String?) = Accounts.normalize(a) == account
+        fun on(a: String?) = a?.trim().equals(account.trim(), ignoreCase = true)
         val byId = expenses.associateBy { it.id }
         val used = HashSet<String>()
         var sum = 0.0
@@ -84,7 +80,7 @@ object BalanceCheck {
         val day = Instant.ofEpochMilli(p.receivedAt).atZone(zone).toLocalDate()
         return expenses.firstOrNull { e ->
             val d = runCatching { LocalDate.parse(e.date) }.getOrNull()
-            e.id !in used && e.id != p.matchedExpenseId && e.source in TYPED_IN && Accounts.normalize(e.account) == account &&
+            e.id !in used && e.id != p.matchedExpenseId && e.source in TYPED_IN && e.account?.trim().equals(account.trim(), ignoreCase = true) == true &&
                 cents(e.amount) == cents(p.amount) && d != null && Math.abs(ChronoUnit.DAYS.between(d, day)) <= 1 &&
                 if (p.incoming) e.category.equals(Calc.INCOME, true) else isSpending(e)
         }

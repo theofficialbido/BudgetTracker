@@ -42,7 +42,7 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
             val nonce = sign(conn, "GET", url)
             when (val code = conn.responseCode) {
                 200 -> {
-                    requireLaptop(conn, nonce)
+                    requireBaseCamp(conn, nonce)
                     dest.parentFile?.mkdirs(); conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
                 }
                 401 -> throw authError(conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty())
@@ -93,7 +93,7 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code in 200..299) requireLaptop(conn, nonce)
+            if (code in 200..299) requireBaseCamp(conn, nonce)
             return when (code) {
                 in 200..299 -> text
                 401 -> throw authError(text)
@@ -108,7 +108,7 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
     }
 
     /** A reply without the right proof came from some other device on that address, not from BaseCamp. */
-    private fun requireLaptop(conn: HttpURLConnection, nonce: String) {
+    private fun requireBaseCamp(conn: HttpURLConnection, nonce: String) {
         if (!RequestSigner.provesCode(conn.getHeaderField(RequestSigner.PROOF), token, nonce)) {
             throw LinkException(LinkException.Kind.OTHER, "That address is not BaseCamp with this code")
         }
@@ -133,7 +133,7 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code in 200..299) requireLaptop(conn, nonce)
+            if (code in 200..299) requireBaseCamp(conn, nonce)
             return when (code) {
                 in 200..299 -> text
                 401 -> throw authError(text)

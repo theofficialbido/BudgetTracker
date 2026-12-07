@@ -27,6 +27,7 @@ import app.budgetsync.ui.CategoryDetailScreen
 import app.budgetsync.ui.HistoryScreen
 import app.budgetsync.ui.HomeScreen
 import app.budgetsync.ui.LocalAccountLooks
+import app.budgetsync.ui.LocalAccounts
 import app.budgetsync.ui.LocalCategoryEmojis
 import app.budgetsync.ui.ReviewScreen
 import app.budgetsync.ui.SettingsScreen
@@ -100,6 +101,7 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     val categories by vm.categories.collectAsState()
     val emojis by vm.categoryEmojis.collectAsState()
     val accountLooks by vm.accountLooks.collectAsState()
+    val accounts by vm.accountSettings.collectAsState()
 
     LaunchedEffect(openRequest) {
         when (openRequest) {
@@ -109,7 +111,9 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
         if (openRequest != null) onHandled()
     }
 
-    CompositionLocalProvider(LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks) {
+    CompositionLocalProvider(
+        LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks, LocalAccounts provides accounts,
+    ) {
         when (screen) {
             Screen.HOME -> HomeScreen(
                 vm,

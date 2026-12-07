@@ -8,24 +8,24 @@ import org.junit.Test
 
 class AccountLookKindsTest {
     @Test fun oldDataIsTheIconKind() {
-        val l = AccountLooks.resolve("QNB", "savings", "blue")
+        val l = AccountLooks.resolve("Savings", "savings", "blue")
         assertEquals(AccountLooks.KIND_ICON, l.kind)
         assertEquals(AccountLook("savings", "blue"), l)
     }
 
     @Test fun validKindsAreKept() {
-        assertEquals(AccountLooks.KIND_EMOJI, AccountLooks.resolve("QNB", null, null, "emoji", "💰").kind)
-        assertEquals("com.x", AccountLooks.resolve("QNB", null, null, "app", null, "com.x").app)
-        assertEquals(5L, AccountLooks.resolve("QNB", null, null, "photo", null, null, 5L).photoVersion)
+        assertEquals(AccountLooks.KIND_EMOJI, AccountLooks.resolve("Savings", null, null, "emoji", "💰").kind)
+        assertEquals("com.x", AccountLooks.resolve("Savings", null, null, "app", null, "com.x").app)
+        assertEquals(5L, AccountLooks.resolve("Savings", null, null, "photo", null, null, 5L).photoVersion)
     }
 
     @Test fun missingOrBadKindDataFallsBackToIcon() {
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, "emoji", "").kind)
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, "emoji", "abc").kind)
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, "app", " ").kind)
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, "photo", null, null, 0L).kind)
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, "hologram", "💰").kind)
-        assertEquals("icon", AccountLooks.resolve("QNB", null, null, null).kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, "emoji", "").kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, "emoji", "abc").kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, "app", " ").kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, "photo", null, null, 0L).kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, "hologram", "💰").kind)
+        assertEquals("icon", AccountLooks.resolve("Savings", null, null, null).kind)
     }
 
     @Test fun effectiveFallsBackWhenAppOrPhotoIsGone() {
@@ -53,17 +53,17 @@ class AccountLookKindsTest {
     }
 
     @Test fun storageKeys() {
-        assertEquals("accountLookKind.QNB", AccountLooks.kindKey("QNB"))
-        assertEquals("accountEmoji.QNB", AccountLooks.emojiKey("QNB"))
-        assertEquals("accountApp.QNB", AccountLooks.appKey("QNB"))
-        assertEquals("accountPhotoVersion.QNB", AccountLooks.photoVersionKey("QNB"))
-        assertEquals("Telda.png", AccountLooks.photoFileName("Telda"))
+        assertEquals("accountLookKind.Savings", AccountLooks.kindKey("Savings"))
+        assertEquals("accountEmoji.Savings", AccountLooks.emojiKey("Savings"))
+        assertEquals("accountApp.Savings", AccountLooks.appKey("Savings"))
+        assertEquals("accountPhotoVersion.Savings", AccountLooks.photoVersionKey("Savings"))
+        assertEquals("SampleCard.png", AccountLooks.photoFileName("Sample Card"))
         assertFalse(AccountLooks.photoFileName("../x").contains("/"))
     }
 
     private val apps = listOf(
         InstalledApp("com.android.camera", "Camera"),
-        InstalledApp("com.some.bank", "My Bank"),
+        InstalledApp("com.some.bank", "Sample Bank"),
         InstalledApp("io.telda.app", "Telda"),
         InstalledApp("com.qnbalahli.bebasata", "QNB Mobile"),
         InstalledApp("com.htsu.hsbcpersonalbanking", "HSBC Egypt"),
@@ -74,6 +74,7 @@ class AccountLookKindsTest {
         assertEquals("com.qnbalahli.bebasata", AccountApps.rank("QNB", apps).first().packageName)
         assertEquals("com.htsu.hsbcpersonalbanking", AccountApps.rank("hsbc", apps).first().packageName)
         assertEquals("io.telda.app", AccountApps.suggested("Telda", apps)?.packageName)
+        assertEquals("com.qnbalahli.bebasata", AccountApps.suggested("QNB Salary", apps)?.packageName)   // any account named after the bank
         // name match by package beats a plain bank-like app, which beats the rest
         val hsbc = AccountApps.rank("HSBC", apps).map { it.packageName }
         assertEquals(listOf("com.htsu.hsbcpersonalbanking", "com.apple.hsbc.fake", "com.some.bank"), hsbc.take(3))

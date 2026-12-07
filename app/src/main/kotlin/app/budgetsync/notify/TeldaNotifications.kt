@@ -41,9 +41,11 @@ object TeldaNotifications {
         if (!prefs.teldaEnabled) return
         val verdict = SmsParser.analyze(text, includeIncoming = prefs.smsIncome, fromMoneyApp = true)
         val hash = text.trim().hashCode()
+        Accounts.refresh(context)
+        // the account chosen for Telda in Settings (or one named after it); a card number linked to an account wins
         MessageIntake.take(
             context, TrainingLog.TELDA, SENDER, packageName, "$SENDER|$notificationKey|$postedAt|$hash", text, postedAt, hash, verdict,
-            Accounts.TELDA, channel,
+            prefs.accountFor(SENDER), channel,
         )
     }
 

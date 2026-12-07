@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Amounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.Entry
@@ -214,49 +213,3 @@ fun OpeningDialog(account: String, balance: Double, day: LocalDate, onSave: (Dou
     }
 }
 
-/** Accounts in Settings: each one's opening balance and day, tap to change. */
-@Composable
-fun AccountsSettings(vm: MainViewModel) {
-    val settings by vm.accountSettings.collectAsState()
-    var editing by remember { mutableStateOf<String?>(null) }
-    var editingLook by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
-            "${Accounts.HUB} is the main account that funds the others. Each balance is its opening balance plus every entry " +
-                "from its opening day on. Entries saved before accounts existed are not counted. Tap an icon to change its look.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        settings.forEach { s ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs)) {
-                AccountBadge(
-                    s.name, size = 40.dp,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClickLabel = "Change ${s.name} icon and colour", role = Role.Button) { editingLook = s.name },
-                )
-                Column(Modifier.weight(1f).padding(start = Spacing.md)) {
-                    Text(s.name, style = MaterialTheme.typography.titleSmall)
-                    val day = runCatching { LocalDate.parse(s.openingDay) }.getOrNull()
-                    Text(
-                        "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { editingLook = s.name }) {
-                    Icon(Icons.Rounded.Palette, "Change ${s.name} icon and colour", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = { editing = s.name }) { Text("Change") }
-            }
-        }
-    }
-    editingLook?.let { name ->
-        AccountLookSheet(name, balance = null, onSave = { vm.setAccountLook(name, it) }, onDismiss = { editingLook = null })
-    }
-    editing?.let { name ->
-        val s = settings.first { it.name == name }
-        OpeningDialog(
-            name, s.openingBalance, runCatching { LocalDate.parse(s.openingDay) }.getOrDefault(LocalDate.now()),
-            onSave = { amount, day -> vm.setOpening(name, amount, day) }, onDismiss = { editing = null },
-        )
-    }
-}

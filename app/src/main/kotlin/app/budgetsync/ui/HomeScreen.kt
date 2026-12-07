@@ -100,7 +100,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
 import app.budgetsync.data.AccountBalance
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.CategorySummary
 import app.budgetsync.data.Entry
@@ -206,7 +205,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
-                item(key = "accounts") { AccountsRow(balances, onAccount, Side) }
+                item(key = "accounts") { AccountsRow(balances, onAccount, onSetUp = onSettings, modifier = Side) }
 
                 // The bank said an account holds less than the app expected: an expense was probably never entered.
                 pending.filter { it.isMissing }.forEach { m ->
@@ -387,7 +386,7 @@ fun DayHeader(label: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The banner: the month, one hero number (left to spend: the total of the four accounts, with a quiet caption saying so), a slim bar of spent against planned, and one quiet line
+ * The banner: the month, one hero number (left to spend: the total of the accounts, with a quiet caption saying so), a slim bar of spent against planned, and one quiet line
  * with money in, money out and the days left.
  */
 @Composable
@@ -641,7 +640,7 @@ fun IconBadge(category: String, size: Dp = 40.dp) {
 
 /**
  * One line per entry: what it was (merchant names tidied for display), its category and account, and the amount.
- * A transfer shows "QNB → HSBC" in grey, as neither income nor spending.
+ * A transfer shows "Main account → Cash" in grey, as neither income nor spending.
  */
 @Composable
 fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -683,15 +682,24 @@ fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 /**
- * The four accounts as small tiles just under the banner: each one's badge in its colour, its name and balance.
- * Tap one to open it. Until any balance is set, a quiet line offers to set the starting balances.
+ * The accounts as small tiles just under the banner: each one's badge in its colour, its name and balance. Up to four
+ * share the width; more scroll sideways. Tap one to open it. Until any balance is set, a quiet line opens Settings to set
+ * up the accounts and their starting balances.
  */
 @Composable
-private fun AccountsRow(balances: List<AccountBalance>, onAccount: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun AccountsRow(balances: List<AccountBalance>, onAccount: (String) -> Unit, onSetUp: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            balances.forEach { b ->
-                AccountTile(b.name, b.balance, Modifier.weight(1f), onClick = { onAccount(b.name) })
+        if (balances.size <= 4) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                balances.forEach { b ->
+                    AccountTile(b.name, b.balance, Modifier.weight(1f), onClick = { onAccount(b.name) })
+                }
+            }
+        } else {
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                items(balances, key = { it.name }) { b ->
+                    AccountTile(b.name, b.balance, Modifier.width(96.dp), onClick = { onAccount(b.name) })
+                }
             }
         }
         val neverSet = balances.isNotEmpty() && !Calc.hasOpeningBalances(balances)
@@ -700,13 +708,13 @@ private fun AccountsRow(balances: List<AccountBalance>, onAccount: (String) -> U
                 Modifier
                     .padding(top = Spacing.xs)
                     .clip(RoundedCornerShape(Corners.chip))
-                    .clickable(role = Role.Button) { onAccount(balances.firstOrNull()?.name ?: Accounts.HUB) }
+                    .clickable(role = Role.Button, onClick = onSetUp)
                     .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(Spacing.sm))
-                Text("Set your starting balances", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Set up your accounts and starting balances", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }

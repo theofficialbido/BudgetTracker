@@ -6,7 +6,8 @@ package app.budgetsync.sms
  * money it is who sent it, when the message says. [reversal] means an earlier transaction was taken back: it is never income,
  * it may cancel the matching spending. [sent] is money this account sent to someone (perhaps your own other account) and
  * [cash] a cash (ATM) withdrawal. [balance] is what the message says the account holds after it ("Available balance
- * EGP 4,000"), when it says.
+ * EGP 4,000"), when it says. [cardRef] is the last digits of the card or account number the message names ("card ending
+ * 1234", "**1234", "from 1234"), empty when it names none.
  */
 data class ParsedSms(
     val amount: Double,
@@ -17,6 +18,7 @@ data class ParsedSms(
     val sent: Boolean = false,
     val cash: Boolean = false,
     val balance: Double? = null,
+    val cardRef: String = "",
 )
 
 /**
@@ -31,7 +33,7 @@ object SmsParser {
     private val number = """(\d[\d,]*(?:\.\d+)?)"""
     private val amountAfter = Regex("""(?<![\p{L}])$currency\.?\s*$number""", RegexOption.IGNORE_CASE)
     /**
-     * "75 EGP". The figure must stand on its own: the tail of a masked account number ("from 012-345***-678 EGP 295.00", as
+     * "75 EGP". The figure must stand on its own: the tail of a masked account number ("from 000-000***-000 EGP 100.00", as
      * HSBC writes its purchases) is never an amount, so a digit, '*', '-', 'x', '#', '/' or '.' just before it rules it out.
      */
     private val amountBefore = Regex("""(?<![\d*\-xX#/.])$number\s*$currency(?![\p{L}])""", RegexOption.IGNORE_CASE)
@@ -79,8 +81,8 @@ object SmsParser {
     private val debitAr = listOf("خصم", "سحب", "دفع")
 
     /**
-     * A transfer this account sent: "you sent", "transfer of EGP 500 to AHMED" (but not "to your account"), and QNB's
-     * wording that names no one: "IPN transfer sent with amount of EGP 50.00 from 3164".
+     * A transfer this account sent: "you sent", "transfer of EGP 500 to SAMPLE NAME" (but not "to your account"), and the
+     * wording that names no one but the card it left: "IPN transfer sent with amount of EGP 50.00 from 0000".
      */
     private val sentEn = Regex(
         """\byou\s+(?:have\s+)?(?:sent|transferred)\b|\b(?:sent|transfer|transferred)\b[^\n]{0,40}?\bto\s+(?!your\b|you\b)""" +
@@ -127,7 +129,7 @@ object SmsParser {
 
     /**
      * HSBC names the merchant between the date and the kind of operation, with no "at":
-     * "From HSBC: 06DEC26 CHILLOUT NEW CAPITAL Purchase from 012-345***-678 EGP 295.00-".
+     * "From HSBC: 01JAN26 SAMPLE MARKET Purchase from 000-000***-000 EGP 100.00-".
      */
     private val datedMerchantRe = Regex(
         """(?<![\p{L}\d])\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{2,4}\s+(.+?)\s+(?:purchase|payment|withdrawal|refund|transaction)(?![\p{L}])""",
@@ -135,11 +137,42 @@ object SmsParser {
     )
     private val spaces = Regex("""\s+""")
 
-    /** A note the sender wrote, in quotes: Telda's "Sent you EGP 100 for "Spotify sub."". Used when no payer is named. */
+    // ---- which card or account a message is about: its last digits ------------------------------------------------
+
+    /** "card ending 1234", "ending with **1234", "ending in: 1234". */
+    private val cardEnding = Regex("""\bending\s*(?:in|with)?\s*[:#]?\s*[*xX•#.]*\s*(\d{3,4})(?!\d)""", RegexOption.IGNORE_CASE)
+    /** "card 1234", "account no. 1234", "A/C #1234". */
+    private val cardWord = Regex(
+        """\b(?:card|account|acct|acc|a/c|wallet)\s*(?:no\.?|number|num)?\s*[:#]?\s*[*xX•#]*(\d{4})(?![\d/])""", RegexOption.IGNORE_CASE,
+    )
+    /** "بطاقة رقم 1234", "المنتهية ب 1234". */
+    private val cardWordAr = Regex("""(?:البطاقة|بطاقة|الكارت|كارت|الحساب|حساب|المنتهية|المنتهي)(?:\s*(?:رقم|بـ|ب|في|:))*\s*[*xX•#]*\s*(\d{3,4})(?!\d)""")
+    /** A bare number after "from" or "on", as in "IPN transfer sent with amount of EGP 50.00 from 0000 on 01/01". */
+    private val cardBare = Regex(
+        """\b(?:from|on)\s+(\d{4})(?![\d/:.,\-])(?!\s*(?:EGP|LE|L\.E|E£|جنيه))""", RegexOption.IGNORE_CASE,
+    )
+    /** A masked number: "**1234", "XXXX1234", "000-000***-000". */
+    private val cardMasked = Regex("""(?<![\p{L}])(?:[*xX•#]{2,}|\.{3,})[\s\-]*(\d{3,4})(?!\d)""")
+    /** A masked number right after this is the other party's ("sent to ****5678"), not yours. */
+    private val toWord = Regex("""(?:\bto|إلى|الى)\s*$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The last digits (3 or 4) of the card or account number [body] names as yours, or "" when it names none. A masked
+     * number right after "to" belongs to whoever received the money and is skipped.
+     */
+    fun findCardRef(body: String): String {
+        val text = normalize(body)
+        for (re in listOf(cardEnding, cardWord, cardWordAr, cardBare)) re.find(text)?.let { return it.groupValues[1] }
+        return cardMasked.findAll(text)
+            .firstOrNull { m -> !toWord.containsMatchIn(text.substring(maxOf(0, m.range.first - 12), m.range.first)) }
+            ?.groupValues?.get(1) ?: ""
+    }
+
+    /** A note the sender wrote, in quotes: Telda's "Sent you EGP 100 for "Monthly sub."". Used when no payer is named. */
     private val noteRe = Regex("""\bfor\s+["“]([^"”\n]{2,60})["”]""", RegexOption.IGNORE_CASE)
 
     /**
-     * Money moved between pots inside the money app, which is the same account: "Your transfer from Main Account to Zeit
+     * Money moved between pots inside the money app, which is the same account: "Your transfer from Main Account to Savings
      * space was successful".
      */
     private val pot = """(?:main\s+account|[\p{L}\d][\p{L}\d ]{0,30}?\s+space)"""
@@ -168,7 +201,7 @@ object SmsParser {
         if (fromMoneyApp && potMove.containsMatchIn(text)) return no(Reason.NOT_MONEY)
         if (reversalEn.containsMatchIn(text) || reversalAr.any { it in text }) {
             val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
-            return Verdict(ParsedSms(amount, findMerchant(text), reversal = true), Reason.REVERSAL)
+            return Verdict(ParsedSms(amount, findMerchant(text), reversal = true, cardRef = findCardRef(text)), Reason.REVERSAL)
         }
 
         val sent = sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text)
@@ -187,7 +220,7 @@ object SmsParser {
             if (cardPaymentEn.containsMatchIn(text) || cardPaymentAr.any { it in text }) return no(Reason.CARD_PAYMENT)
             val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
             return Verdict(
-                ParsedSms(amount, payer.ifEmpty { findNote(text) }, incoming = true, ipn = ipn, balance = findBalance(text)),
+                ParsedSms(amount, payer.ifEmpty { findNote(text) }, incoming = true, ipn = ipn, balance = findBalance(text), cardRef = findCardRef(text)),
                 Reason.INCOMING,
             )
         }
@@ -195,7 +228,8 @@ object SmsParser {
         val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
         val cash = cashEn.containsMatchIn(text) || cashAr.any { it in text }
         return Verdict(
-            ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash, balance = findBalance(text)), Reason.SPENDING,
+            ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash, balance = findBalance(text), cardRef = findCardRef(text)),
+            Reason.SPENDING,
         )
     }
 
@@ -241,7 +275,7 @@ object SmsParser {
         return hits.firstNotNullOfOrNull { it.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { v -> v > 0 } }
     }
 
-    /** "at X" first, then HSBC's "<date> X Purchase". Runs of spaces ("ALXB          CA") become one. */
+    /** "at X" first, then HSBC's "<date> X Purchase". Runs of spaces ("SAMPLE          CA") become one. */
     private fun findMerchant(text: String): String =
         sequenceOf(merchantRe, datedMerchantRe)
             .mapNotNull { re -> re.find(text)?.groupValues?.get(1)?.replace(spaces, " ")?.trim()?.trimEnd('.', ' ') }
@@ -249,7 +283,7 @@ object SmsParser {
 
     private fun findNote(text: String): String = noteRe.find(text)?.groupValues?.get(1)?.replace(spaces, " ")?.trim() ?: ""
 
-    /** Who sent the money: "from AHMED M", "من أحمد", "from @sara". Skips "from your account", masked numbers and phone numbers. */
+    /** Who sent the money: "from SAMPLE NAME", "من سامي", "from @sample". Skips "from your account", masked numbers and phone numbers. */
     private fun findPayer(text: String): String = payerRe.findAll(text)
         .map { it.groupValues[1].replace(spaces, " ").trim().trimEnd('.', ' ', ':') }
         .firstOrNull { p ->

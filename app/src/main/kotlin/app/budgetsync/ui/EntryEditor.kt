@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Amounts
 import app.budgetsync.data.Entry
 import kotlinx.coroutines.launch
@@ -50,8 +49,13 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
     val allEntries by vm.entries.collectAsState()
     val ordered = remember(categories, allEntries) { categoriesByRecentUse(categories, allEntries) }
     // Old entries have no account; one can be picked now (spending defaults to the last used account).
-    var account by remember(entry.key) { mutableStateOf(entry.account ?: if (transfer) Accounts.HUB else null) }
-    var toAccount by remember(entry.key) { mutableStateOf(entry.toAccount ?: if (transfer) Accounts.CASH else null) }
+    val names = accountNames()
+    val hub = hubAccount()
+    val cash = cashAccount()
+    var account by remember(entry.key) { mutableStateOf(entry.account ?: if (transfer) hub else null) }
+    var toAccount by remember(entry.key) {
+        mutableStateOf(entry.toAccount ?: if (transfer) cash?.takeIf { it != hub } ?: names.firstOrNull { it != hub } else null)
+    }
     var amount by remember(entry.key) { mutableStateOf(java.math.BigDecimal.valueOf(entry.amount).stripTrailingZeros().toPlainString()) }
     var description by remember(entry.key) { mutableStateOf(entry.description) }
     var category by remember(entry.key) { mutableStateOf(categories.firstOrNull { it.equals(entry.category, true) } ?: entry.category) }
@@ -108,7 +112,7 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                 }
                 if (transfer) {
                     FieldLabel("From")
-                    AccountChips(account, { account = it; if (toAccount == it) toAccount = Accounts.ALL.first { a -> a != it } })
+                    AccountChips(account, { account = it; if (toAccount == it) toAccount = names.firstOrNull { a -> a != it } })
                     FieldLabel("To")
                     AccountChips(toAccount, { toAccount = it }, disabled = account)
                 } else {

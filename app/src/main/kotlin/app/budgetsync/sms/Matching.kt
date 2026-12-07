@@ -80,14 +80,14 @@ object ReversalMatch {
 }
 
 /**
- * Two messages about one move from QNB (the hub) to HSBC or Telda: money sent from QNB, and money arriving on HSBC or Telda,
- * with the same amount within [WINDOW_DAYS] days, in either order. The other half may still be waiting in To review or may
- * already be saved (as an expense from QNB, or income on the other account). The nearest in time wins, and something still
+ * Two messages about one move from the main account (the hub) to another of your accounts: money sent from the main
+ * account, and money arriving on another account (not Cash), with the same amount within [WINDOW_DAYS] days, in either
+ * order. The other half may still be waiting in To review or may already be saved (as an expense from the main account,
+ * or income on the other account). The nearest in time wins, and something still
  * waiting wins over something saved. Pure, so it is tested on the JVM.
  */
 object TransferPairing {
     const val WINDOW_DAYS = 3L
-    private val SPOKES = setOf(Accounts.HSBC, Accounts.TELDA)
 
     sealed interface Match {
         data class Waiting(val item: PendingSms, val from: String, val to: String) : Match
@@ -95,12 +95,13 @@ object TransferPairing {
         data object None : Match
     }
 
-    private fun spoke(account: String?) = Accounts.normalize(account)?.takeIf { it in SPOKES }
+    /** [account] when it is one of yours other than the main account and Cash. */
+    private fun spoke(account: String?) = Accounts.normalize(account)?.takeIf { it != Accounts.HUB && !Accounts.isCash(it) }
 
-    /** Money sent out of QNB. */
+    /** Money sent out of the main account. */
     fun leavesHub(p: PendingSms) = p.kind == PendingSms.KIND_NORMAL && !p.incoming && p.sent && Accounts.normalize(p.account) == Accounts.HUB
 
-    /** Money arriving on HSBC or Telda. */
+    /** Money arriving on another of your accounts (not Cash). */
     fun reachesSpoke(p: PendingSms) = p.kind == PendingSms.KIND_NORMAL && p.incoming && spoke(p.account) != null
 
     fun find(item: PendingSms, pending: List<PendingSms>, expenses: List<Expense>, zone: ZoneId = ZoneId.systemDefault()): Match {

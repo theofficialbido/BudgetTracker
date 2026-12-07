@@ -10,7 +10,7 @@ class TrainingLogTest {
     }
 
     @Test fun ordinaryMessagesAreKeptAsTheyAre() {
-        val ipn = "IPN transfer received with amount of EGP 500.00 on 3164 on 28/11 at 08:49 PM. Ref# a43968c1. For more details call 16607."
+        val ipn = "IPN transfer received with amount of EGP 500.00 on 0000 on 28/11 at 08:49 PM. Ref# 0000aaaa. For more details call 19999."
         assertEquals(ipn, TrainingLog.safeText(ipn))
     }
 }

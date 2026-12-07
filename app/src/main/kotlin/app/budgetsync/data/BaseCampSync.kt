@@ -27,7 +27,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Sends BaseCamp a copy of the budget (sync contract v2) so Claude can read it on the laptop. One way only: the phone
+ * Sends BaseCamp (the optional Windows companion app) a read-only copy of the budget (sync contract v2). One way only: the phone
  * stays the only source of truth and nothing comes back except a receipt. A copy goes out about 10 seconds after any change
  * (more changes in that time wait for the last one), when the app opens, and every hour. It never blocks the app; a
  * failure only shows in Settings' status line and the next try fixes it.
@@ -71,10 +71,11 @@ object BaseCampSync {
             val client = BaseCampLink.connectedClient(context) ?: error("BaseCamp not reachable")
             val db = AppDatabase.get(context)
             val (code, name) = Updater.installedVersion(context)
+            val accounts = db.accountDao().allNow()
             val snapshot = BudgetSnapshot.build(
                 db.expenseDao().allNow(), db.customCategoryDao().allNow(), db.planDao().allNow(), db.monthClosingDao().allNow(),
-                db.accountDao().allNow(), prefs.monthBounds, LocalDate.now(), now, name, code,
-                looks = Accounts.ALL.associateWith { lookFor(context, prefs, it) },
+                accounts, prefs.monthBounds, LocalDate.now(), now, name, code,
+                looks = accounts.map { it.name }.associateWith { lookFor(context, prefs, it) },
                 categoryOrder = prefs.categoryOrder,
                 theme = BudgetSnapshot.themeOf(prefs.themeChoice, dynamicPrimary(context)),
             )

@@ -58,11 +58,10 @@ class BudgetWidget : AppWidgetProvider() {
         }
 
         private suspend fun build(context: Context): RemoteViews {
-            app.budgetsync.data.LegacyImport.run(context)
             val prefs = Prefs(context)
             val db = AppDatabase.get(context)
             val entries = Calc.entries(db.expenseDao().allNow())
-            // left to spend is the total of the four accounts, the same figure as Home
+            // left to spend is the total of the accounts, the same figure as Home
             val left = Calc.totalBalance(entries, db.accountDao().allNow(), java.time.LocalDate.now())
             return RemoteViews(context.packageName, R.layout.widget_budget).apply {
                 setTextViewText(R.id.widget_left, String.format(Locale.US, "%,.0f EGP", left))

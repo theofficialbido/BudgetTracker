@@ -57,7 +57,7 @@ object AssistantApi {
         return Parsed.Ok(NewEntry(date, category, descriptionRaw?.trim().orEmpty(), amount, account))
     }
 
-    /** The four accounts in their fixed order, with the balance the app shows. */
+    /** The accounts in their order, with the balance the app shows. */
     fun accountsJson(balances: List<AccountBalance>): JSONArray = JSONArray().apply {
         balances.forEach {
             put(
@@ -78,7 +78,7 @@ object AssistantApi {
 
     /**
      * Numbers are the ones the Home screen shows: spent and planned are the month's totals, remaining is plan minus spent
-     * (a plan figure, per category too). [leftToSpend] is not monthly: it is the total of the four accounts right now.
+     * (a plan figure, per category too). [leftToSpend] is not monthly: it is the total of the accounts right now.
      */
     fun monthSummaryJson(summary: MonthSummary, emojis: Map<String, String>, leftToSpend: Double): JSONObject = JSONObject()
         .put("month", summary.month.toString())

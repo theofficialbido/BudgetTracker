@@ -116,7 +116,7 @@ object BudgetSnapshot {
             .put("month", month.toString())
             .put("monthStart", bounds.start(month).toString())
             .put("monthEnd", bounds.end(month).toString())
-            .put("leftToSpend", m(forecast.leftToSpend)) // the total of the four accounts
+            .put("leftToSpend", m(forecast.leftToSpend)) // the total of the accounts
             .put("carriedIn", 0) // deprecated: there is no carry over any more
             .put("received", m(summary.incomeReceived))
             .put("spent", m(summary.total.actual))

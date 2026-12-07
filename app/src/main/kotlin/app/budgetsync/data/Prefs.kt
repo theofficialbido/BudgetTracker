@@ -76,9 +76,9 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("teldaEnabled", false)
         set(v) = sp.edit().putBoolean("teldaEnabled", v).apply()
 
-    /** Keep the text of messages read, and what became of them, until exported (Settings, Training log). */
+    /** Keep the text of messages read, and what became of them, until exported or cleared (Settings, Message log). Off unless switched on. */
     var trainingLog: Boolean
-        get() = sp.getBoolean("trainingLog", true)
+        get() = sp.getBoolean("trainingLog", false)
         set(v) = sp.edit().putBoolean("trainingLog", v).apply()
 
     /** Also offer incoming money (IPN transfers, salary, deposits) from the chosen senders as income. */
@@ -150,7 +150,7 @@ class Prefs(context: Context) {
         }.toMap()
         set(v) = sp.edit().putString("senderAccounts", v.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
 
-    /** The account chosen for [sender] in Settings, or a guess from its name (QNB, HSBC), or null. */
+    /** The account chosen for [sender] in Settings, or an account whose name the sender contains, or null. */
     fun accountFor(sender: String): String? =
         senderAccounts.entries.firstOrNull { it.key.trim().equals(sender.trim(), ignoreCase = true) }?.value?.let { Accounts.normalize(it) }
             ?: Accounts.guessForSender(sender)
@@ -160,12 +160,57 @@ class Prefs(context: Context) {
         senderAccounts = if (account == null) rest else rest + (sender.trim() to account)
     }
 
+    /**
+     * Card and account numbers linked to an account, by their last digits, as lines "1234=ACCOUNT". A message naming a
+     * linked number goes to that account whatever its sender; one naming an unlinked number is linked when it is confirmed.
+     */
+    var cardAccounts: Map<String, String>
+        get() = (sp.getString("cardAccounts", "") ?: "").lines().mapNotNull { l ->
+            l.lastIndexOf('=').takeIf { it > 0 }?.let { i -> l.substring(0, i) to l.substring(i + 1) }
+        }.toMap()
+        set(v) = sp.edit().putString("cardAccounts", v.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
+    /** The account [cardRef] is linked to, or null when it is not linked (or the account no longer exists). */
+    fun accountForCard(cardRef: String): String? =
+        cardRef.trim().takeIf { it.isNotEmpty() }?.let { ref -> cardAccounts[ref]?.let { Accounts.normalize(it) } }
+
+    fun setCardAccount(cardRef: String, account: String?) {
+        val ref = cardRef.trim()
+        if (ref.isEmpty()) return
+        val rest = cardAccounts - ref
+        cardAccounts = if (account == null) rest else rest + (ref to account)
+    }
+
+    /**
+     * Moves everything stored under an account's name to [to] (a rename), or forgets it when [to] is null (the account was
+     * removed): its look, sender and card links, the last-used accounts and when its balance was last compared.
+     */
+    fun renameAccount(from: String, to: String?) {
+        fun same(v: String) = v.trim().equals(from.trim(), ignoreCase = true)
+        senderAccounts = senderAccounts.mapNotNull { (k, v) -> if (same(v)) to?.let { k to it } else k to v }.toMap()
+        cardAccounts = cardAccounts.mapNotNull { (k, v) -> if (same(v)) to?.let { k to it } else k to v }.toMap()
+        if (same(sp.getString("lastExpenseAccount", "") ?: "")) sp.edit().apply { if (to == null) remove("lastExpenseAccount") else putString("lastExpenseAccount", to) }.apply()
+        if (same(sp.getString("lastIncomeAccount", "") ?: "")) sp.edit().apply { if (to == null) remove("lastIncomeAccount") else putString("lastIncomeAccount", to) }.apply()
+        val look = accountLook(from)
+        val checkedAt = balanceCheckedAt(from)
+        sp.edit().apply {
+            listOf(
+                AccountLooks.iconKey(from), AccountLooks.colorKey(from), AccountLooks.kindKey(from), AccountLooks.emojiKey(from),
+                AccountLooks.appKey(from), AccountLooks.photoVersionKey(from), "balanceCheckedAt.$from",
+            ).forEach { remove(it) }
+        }.apply()
+        if (to != null) {
+            setAccountLook(to, look)
+            if (checkedAt > 0) setBalanceCheckedAt(to, checkedAt)
+        }
+    }
+
     /** When the newest message whose balance was compared with [account]'s was received; older ones are not compared again. */
     fun balanceCheckedAt(account: String): Long = sp.getLong("balanceCheckedAt.$account", 0L)
 
     fun setBalanceCheckedAt(account: String, at: Long) = sp.edit().putLong("balanceCheckedAt.$account", at).apply()
 
-    /** The account last used for spending and for income, offered first next time (Cash and QNB until then). */
+    /** The account last used for spending and for income, offered first next time (Cash and the main account until then). */
     var lastExpenseAccount: String
         get() = Accounts.normalize(sp.getString("lastExpenseAccount", null)) ?: Accounts.firstDefault(income = false)
         set(v) = sp.edit().putString("lastExpenseAccount", v).apply()
@@ -177,8 +222,8 @@ class Prefs(context: Context) {
     fun lastAccount(income: Boolean) = if (income) lastIncomeAccount else lastExpenseAccount
 
     /**
-     * The look chosen for [account]: keys accountIcon.QNB, accountColor.QNB, accountLookKind.QNB (icon|emoji|app|photo),
-     * accountEmoji.QNB, accountApp.QNB (a package name) and accountPhotoVersion.QNB, or its default look.
+     * The look chosen for [account]: keys accountIcon.<name>, accountColor.<name>, accountLookKind.<name> (icon|emoji|app|photo),
+     * accountEmoji.<name>, accountApp.<name> (a package name) and accountPhotoVersion.<name>, or its default look.
      */
     fun accountLook(account: String): AccountLook =
         AccountLooks.resolve(
@@ -226,12 +271,8 @@ class Prefs(context: Context) {
         return { sp.unregisterOnSharedPreferenceChangeListener(l) }
     }
 
-    /** The old cached copy of Budget.xlsx. [LegacyImport] moves it into the database once and then clears it. */
-    var cachedState: String?
-        get() = sp.getString("cachedState", null)
-        set(v) = sp.edit().putString("cachedState", v).apply()
-
     companion object {
-        const val DEFAULT_HOST = "Bidos-Laptop.local:8765"
+        /** Used only when automatic discovery finds nothing; the user enters BaseCamp's address in Settings. */
+        const val DEFAULT_HOST = ""
     }
 }

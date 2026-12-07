@@ -30,7 +30,7 @@ data class PendingSms(
     @ColumnInfo(defaultValue = "0") val sent: Boolean = false,
     /** What the card in To review offers: [KIND_NORMAL] (spending or income), [KIND_TRANSFER] or [KIND_REVERSAL]. */
     @ColumnInfo(defaultValue = "''") val kind: String = KIND_NORMAL,
-    /** The account the message is about (the sender's account from Settings, or Telda). For a transfer, where it left. */
+    /** The account the message is about (from its card number or sender, as set in Settings). For a transfer, where it left. */
     val account: String? = null,
     /** For a transfer, where the money arrived. For a normal card with [matchedExpenseId], the other account of the transfer. */
     val toAccount: String? = null,
@@ -41,6 +41,11 @@ data class PendingSms(
     val matchedExpenseId: String? = null,
     /** For [KIND_MISSING], the balance the bank reported for [account]. */
     val bankBalance: Double? = null,
+    /**
+     * The last digits of the card or account number the message named ("card ending 1234", "**1234"), empty when it named
+     * none. A number linked to an account in Settings decides the account; confirming an item links an unlinked number.
+     */
+    @ColumnInfo(defaultValue = "''") val cardRef: String = "",
 ) {
     val isReversal get() = kind == KIND_REVERSAL
     val isTransfer get() = kind == KIND_TRANSFER

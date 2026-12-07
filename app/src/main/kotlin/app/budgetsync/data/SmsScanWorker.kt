@@ -20,7 +20,7 @@ class SmsScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 object SmsScanScheduler {
     fun ensurePeriodic(context: Context) {
         val wm = WorkManager.getInstance(context)
-        // the periodic job used to be the laptop sync
+        // the periodic job used to be the computer sync
         wm.cancelUniqueWork("sync-periodic")
         wm.cancelUniqueWork("sync-now")
         val req = PeriodicWorkRequestBuilder<SmsScanWorker>(15, TimeUnit.MINUTES).build()

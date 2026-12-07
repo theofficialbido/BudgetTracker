@@ -62,7 +62,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
-import app.budgetsync.data.Accounts
 import app.budgetsync.data.Amounts
 import app.budgetsync.data.Entry
 import app.budgetsync.data.MerchantName
@@ -95,11 +94,14 @@ fun AddExpenseScreen(
     var date by remember { mutableStateOf(LocalDate.now()) }
     var picking by remember { mutableStateOf(false) }
     var addingCategory by remember { mutableStateOf(false) }
-    // each kind starts on the account it used last time (Cash for spending, QNB for income the first time)
+    // each kind starts on the account it used last time (Cash for spending, the main account for income the first time)
     var expenseAccount by remember { mutableStateOf(vm.lastAccount(income = false)) }
     var incomeAccount by remember { mutableStateOf(vm.lastAccount(income = true)) }
-    var fromAccount by remember { mutableStateOf(Accounts.HUB) }
-    var toAccount by remember { mutableStateOf(Accounts.CASH) }
+    val hub = hubAccount()
+    val names = accountNames()
+    val cash = cashAccount()
+    var fromAccount by remember { mutableStateOf(hub) }
+    var toAccount by remember { mutableStateOf(cash?.takeIf { it != hub } ?: names.firstOrNull { it != hub }) }
     val value = Amounts.parse(amount)
     val effectiveCategory = when (kind) {
         AddKind.INCOME -> MainViewModel.INCOME
@@ -109,7 +111,7 @@ fun AddExpenseScreen(
     val suggestions = vm.suggestions(effectiveCategory).filter { !it.equals(description.trim(), ignoreCase = true) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val canSave = value != null && value > 0 && (!transfer || fromAccount != toAccount)
+    val canSave = value != null && value > 0 && (!transfer || (toAccount != null && fromAccount != toAccount))
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         // The header and the Save bar stay put; only the fields in between scroll, and everything rides above the keyboard.
@@ -169,7 +171,7 @@ fun AddExpenseScreen(
                     }
                     AddKind.TRANSFER -> {
                         FieldLabel("From")
-                        AccountChips(fromAccount, { fromAccount = it; if (toAccount == it) toAccount = Accounts.ALL.first { a -> a != it } })
+                        AccountChips(fromAccount, { fromAccount = it; if (toAccount == it) toAccount = names.firstOrNull { a -> a != it } })
                         FieldLabel("To")
                         AccountChips(toAccount, { toAccount = it }, disabled = fromAccount)
                     }

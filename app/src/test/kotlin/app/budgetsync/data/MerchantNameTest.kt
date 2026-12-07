@@ -5,8 +5,8 @@ import org.junit.Test
 
 class MerchantNameTest {
     @Test fun dropsKnownProcessorPrefixes() {
-        assertEquals("Deutsch Rest", MerchantName.clean("GEIDEA*DEUTSCH REST"))
-        assertEquals("Deutsch Rest", MerchantName.clean("GEIDEAE*DEUTSCH REST"))
+        assertEquals("Sample Bistro", MerchantName.clean("GEIDEA*SAMPLE BISTRO"))
+        assertEquals("Sample Bistro", MerchantName.clean("GEIDEAE*SAMPLE BISTRO"))
         assertEquals("Talabat", MerchantName.clean("KASHIER*TALABAT"))
         assertEquals("Vodafone Cash", MerchantName.clean("PAYMOB*VODAFONE CASH"))
         assertEquals("Etisalat", MerchantName.clean("FAWRY*ETISALAT"))
@@ -23,7 +23,7 @@ class MerchantNameTest {
         assertEquals("Netflix Com", MerchantName.clean("NETFLIX*COM"))
         assertEquals("Abcdefghijk Spotify", MerchantName.clean("ABCDEFGHIJK*SPOTIFY"))
         assertEquals("Amazon Prime", MerchantName.clean("Amazon*Prime"))
-        assertEquals("Deutsch Rest Cairo", MerchantName.clean("DEUTSCH REST*CAIRO"))
+        assertEquals("Sample Bistro Cairo", MerchantName.clean("SAMPLE BISTRO*CAIRO"))
     }
 
     @Test fun repeatedPrefixesAllGo() {
@@ -39,24 +39,24 @@ class MerchantNameTest {
     }
 
     @Test fun collapsesWhitespace() {
-        assertEquals("Deutsch Rest Cairo", MerchantName.clean("  GEIDEA*DEUTSCH   REST\t CAIRO  "))
-        assertEquals("Deutsch Rest", MerchantName.clean("GEIDEA * DEUTSCH REST"))
+        assertEquals("Sample Bistro Cairo", MerchantName.clean("  GEIDEA*SAMPLE   BISTRO\t CAIRO  "))
+        assertEquals("Sample Bistro", MerchantName.clean("GEIDEA * SAMPLE BISTRO"))
     }
 
     @Test fun titleCasesShoutingWordsOnly() {
-        assertEquals("Carrefour Maadi", MerchantName.clean("CARREFOUR MAADI"))
+        assertEquals("Sample Market Main", MerchantName.clean("SAMPLE MARKET MAIN"))
         assertEquals("iPhone case", MerchantName.clean("iPhone case"))
         assertEquals("Talabat", MerchantName.clean("Talabat"))
-        assertEquals("Al-Ahly Club", MerchantName.clean("AL-AHLY CLUB"))
+        assertEquals("Al-Sample Club", MerchantName.clean("AL-SAMPLE CLUB"))
         assertEquals("Lunch with Ahmed", MerchantName.clean("Lunch with AHMED"))
     }
 
     @Test fun keepsAcronymsAndCodes() {
-        assertEquals("IPN from Ahmed Mohamed", MerchantName.clean("IPN from AHMED MOHAMED"))
-        assertEquals("KFC Zamalek", MerchantName.clean("KFC ZAMALEK"))
+        assertEquals("IPN from Sample Name", MerchantName.clean("IPN from SAMPLE NAME"))
+        assertEquals("KFC Downtown", MerchantName.clean("KFC DOWNTOWN"))
         assertEquals("QNB ATM", MerchantName.clean("QNB ATM"))
         assertEquals("Store 24 B2B", MerchantName.clean("STORE 24 B2B"))
-        assertEquals("H&M City Stars", MerchantName.clean("H&M CITY STARS"))
+        assertEquals("H&M Sample Mall", MerchantName.clean("H&M SAMPLE MALL"))
     }
 
     @Test fun leavesArabicAlone() {
@@ -65,21 +65,21 @@ class MerchantNameTest {
     }
 
     @Test fun cleanIsStable() {
-        listOf("GEIDEA*DEUTSCH REST", "IPN from AHMED", "SQ *COFFEE", "Talabat", "AL-AHLY").forEach {
+        listOf("GEIDEA*SAMPLE BISTRO", "IPN from AHMED", "SQ *COFFEE", "Talabat", "AL-SAMPLE").forEach {
             val once = MerchantName.clean(it)
             assertEquals(once, MerchantName.clean(once))
         }
     }
 
     @Test fun processorPrefixWithDash() {
-        assertEquals("Ben H for proj", MerchantName.clean("PAYMOB-*Ben H for proj"))
+        assertEquals("Demo Shop for proj", MerchantName.clean("PAYMOB-*Demo Shop for proj"))
     }
 
     @Test fun keyMatchesTheSamePlaceAcrossBanks() {
-        // QNB writes "KASHIER*C Z COFF", Telda shows "Kashier C Z Coff"
-        assertEquals("c z coff", MerchantName.key("KASHIER*C Z COFF"))
-        assertEquals("c z coff", MerchantName.key("Kashier C Z Coff"))
-        assertEquals("ben h for proj", MerchantName.key("PAYMOB-*Ben H for proj"))
+        // a bank writes "KASHIER*SAMPLE CAF", a wallet shows "Kashier Sample Caf"
+        assertEquals("sample caf", MerchantName.key("KASHIER*SAMPLE CAF"))
+        assertEquals("sample caf", MerchantName.key("Kashier Sample Caf"))
+        assertEquals("demo shop for proj", MerchantName.key("PAYMOB-*Demo Shop for proj"))
         assertEquals("a processor name alone stays", "kashier", MerchantName.key("Kashier"))
         assertEquals("talabat", MerchantName.key("TALABAT"))
         assertEquals("", MerchantName.key("  "))
