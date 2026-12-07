@@ -89,25 +89,37 @@ object ReviewLogic {
         return out
     }
 
-    /** The category the user last confirmed for each cleaned merchant (lower case), newest entry wins. */
+    /** The category the user last confirmed for each merchant ([MerchantName.key]), newest entry wins. */
     fun merchantCategories(expenses: List<Entry>): Map<String, String> {
         val out = HashMap<String, String>()
         expenses.filter { it.isSpending }
             .sortedByDescending { it.createdAt }
             .forEach { e ->
                 for (name in listOf(e.place, e.description)) {
-                    val key = MerchantName.clean(name).lowercase()
+                    val key = MerchantName.key(name)
                     if (key.isNotBlank()) out.putIfAbsent(key, e.category)
                 }
             }
         return out
     }
 
-    /** The category to start a spending item on: what was used last for this merchant if it still exists, else Other. */
+    /** Names shorter than this are never matched by their start alone. */
+    private const val MIN_PREFIX = 5
+
+    /**
+     * The category to start a spending item on: what was used last for this merchant if it still exists, else Other.
+     * Banks cut names short in different places (Telda "Ben H Fo", QNB "PAYMOB-*Ben H for proj"), so when no name matches
+     * exactly, a known name that one of them starts with counts too, the longest first.
+     */
     fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>): String {
         val fallback = categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
-        val key = MerchantName.clean(merchant).lowercase()
-        val hit = known[key] ?: return fallback
+        val key = MerchantName.key(merchant)
+        if (key.isBlank()) return fallback
+        val hit = known[key]
+            ?: known.entries
+                .filter { (k, _) -> minOf(k.length, key.length) >= MIN_PREFIX && (k.startsWith(key) || key.startsWith(k)) }
+                .maxByOrNull { minOf(it.key.length, key.length) }?.value
+            ?: return fallback
         return categories.firstOrNull { it.equals(hit, ignoreCase = true) } ?: fallback
     }
 

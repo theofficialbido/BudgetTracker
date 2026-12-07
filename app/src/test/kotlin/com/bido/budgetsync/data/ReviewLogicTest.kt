@@ -99,4 +99,23 @@ class ReviewLogicTest {
         assertFalse(chosen.needsAccount)
         assertEquals(Accounts.QNB, ReviewLogic.toConfirm(sp, chosen)?.account)
     }
+
+    @Test fun suggestionMatchesNamesCutShortAndProcessorWords() {
+        val cats = listOf("Breakfast", "Going out", "Other")
+        // Telda saved "Ben H Fo" and "Kashier C Z Coff"; QNB later sends the longer names
+        val known = ReviewLogic.merchantCategories(listOf(e("Breakfast", "Ben H Fo", 1), e("Going out", "Kashier C Z Coff", 2)))
+        assertEquals("Breakfast", ReviewLogic.suggestCategory("PAYMOB-*Ben H for proj", known, cats))
+        assertEquals("Going out", ReviewLogic.suggestCategory("KASHIER*C Z COFFEE", known, cats))
+        // the other way round: a longer saved name, a shorter new one
+        val longer = ReviewLogic.merchantCategories(listOf(e("Breakfast", "PAYMOB*COFFEE CAKE CORNER", 1)))
+        assertEquals("Breakfast", ReviewLogic.suggestCategory("Coffee Cake C", longer, cats))
+    }
+
+    @Test fun shortNamesAndBlankMerchantsDoNotMatchByPrefix() {
+        val cats = listOf("Breakfast", "Other")
+        val known = ReviewLogic.merchantCategories(listOf(e("Breakfast", "Cafe", 1)))
+        assertEquals("Other", ReviewLogic.suggestCategory("CAFE NILE", known, cats))
+        assertEquals("Breakfast", ReviewLogic.suggestCategory("CAFE", known, cats))
+        assertEquals("Other", ReviewLogic.suggestCategory("", known, cats))
+    }
 }

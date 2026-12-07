@@ -531,20 +531,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         saved.lastOrNull { (c, e) -> e.category != TRANSFER && c.account != null }
             ?.let { (c, e) -> rememberAccount(e.category == INCOME, c.account!!) }
         viewModelScope.launch {
-            db.withTransaction {
-                saved.forEach { (c, e) ->
-                    db.expenseDao().insert(e)
-                    db.pendingSmsDao().setStatus(c.p.key, PendingSms.CONFIRMED)
+            // Only items still waiting are saved, each once: a card confirmed twice (double tap, swipe and tap, the same
+            // card twice in one list) must never become two entries.
+            val done = db.withTransaction {
+                saved.filter { (c, e) ->
+                    val claimed = db.pendingSmsDao().claim(c.p.key) == 1
+                    if (claimed) db.expenseDao().insert(e)
+                    claimed
                 }
             }
-            saved.forEach { (c, e) ->
+            if (done.isEmpty()) return@launch
+            done.forEach { (c, e) ->
                 runCatching { TrainingLog.outcome(getApplication(), c.p.key, PendingSms.CONFIRMED, c.amount, c.description, e.category) }
             }
-            val ids = saved.map { it.second.id }
-            val keys = saved.map { it.first.p.key }
+            val ids = done.map { it.second.id }
+            val keys = done.map { it.first.p.key }
             say(
-                if (saved.size > 1) "${saved.size} items confirmed"
-                else when (saved[0].second.category) {
+                if (done.size > 1) "${done.size} items confirmed"
+                else when (done[0].second.category) {
                     TRANSFER -> "Transfer saved"
                     INCOME -> "Income confirmed"
                     else -> "Expense confirmed"

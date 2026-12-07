@@ -130,6 +130,14 @@ abstract class PendingSmsDao {
     @Query("UPDATE pending_sms SET status = :status WHERE `key` = :key")
     abstract suspend fun setStatus(key: String, status: String)
 
+    /**
+     * Marks an item confirmed only if it is still waiting; 1 if this call did it, 0 if it was already handled. Saving an
+     * entry only after a successful claim means a double tap, a swipe plus a tap, or the same card twice in one batch saves
+     * it once.
+     */
+    @Query("UPDATE pending_sms SET status = 'CONFIRMED' WHERE `key` = :key AND status = 'PENDING'")
+    abstract suspend fun claim(key: String): Int
+
     @Update
     abstract suspend fun update(sms: PendingSms)
 
@@ -163,6 +171,21 @@ abstract class MessageLogDao {
         insert(message)
         return true
     }
+
+    /**
+     * A message logged before it became an item (the parser did not know its wording yet, and a later look back through the
+     * inbox picked it up): it now records the new verdict and the item, so outcomes reach it. Rows already linked to an
+     * item are left alone.
+     */
+    @Query(
+        "UPDATE message_log SET reason = :reason, amount = :amount, merchant = :merchant, incoming = :incoming, ipn = :ipn, " +
+            "pendingKey = :pendingKey, outcome = :outcome WHERE source = :source AND sender = :sender AND bodyHash = :hash " +
+            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} AND pendingKey = ''"
+    )
+    abstract suspend fun relink(
+        source: String, sender: String, hash: Int, at: Long, reason: String, amount: Double?, merchant: String,
+        incoming: Boolean, ipn: Boolean, pendingKey: String, outcome: String,
+    ): Int
 
     @Query(
         "UPDATE message_log SET outcome = :outcome, finalAmount = :amount, finalDescription = :description, " +

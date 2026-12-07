@@ -45,7 +45,18 @@ object MerchantName {
      * Only known payment processors are dropped. An unknown ALL-CAPS prefix is usually the merchant itself
      * ("UBER*TRIP", "NETFLIX*COM"), so it is kept.
      */
-    private fun isProcessor(prefix: String): Boolean = prefix.uppercase() in PROCESSORS
+    private fun isProcessor(prefix: String): Boolean = prefix.trimEnd('-', '_', '.', ' ').uppercase() in PROCESSORS
+
+    /**
+     * The name used to recognise the same place in different messages, for category suggestions: [clean], lower case, and
+     * a leading processor written as a word of its own dropped too ("Kashier C Z Coff", as Telda shows "KASHIER*C Z COFF").
+     * Never shown.
+     */
+    fun key(raw: String): String {
+        val words = clean(raw).lowercase().split(' ').filter { it.isNotBlank() }
+        val rest = if (words.size > 1 && isProcessor(words[0])) words.drop(1) else words
+        return rest.joinToString(" ")
+    }
 
     private fun titleCaseIfShouting(word: String): String {
         val letters = word.filter { it.isLetter() }

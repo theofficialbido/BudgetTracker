@@ -70,4 +70,18 @@ class MerchantNameTest {
             assertEquals(once, MerchantName.clean(once))
         }
     }
+
+    @Test fun processorPrefixWithDash() {
+        assertEquals("Ben H for proj", MerchantName.clean("PAYMOB-*Ben H for proj"))
+    }
+
+    @Test fun keyMatchesTheSamePlaceAcrossBanks() {
+        // QNB writes "KASHIER*C Z COFF", Telda shows "Kashier C Z Coff"
+        assertEquals("c z coff", MerchantName.key("KASHIER*C Z COFF"))
+        assertEquals("c z coff", MerchantName.key("Kashier C Z Coff"))
+        assertEquals("ben h for proj", MerchantName.key("PAYMOB-*Ben H for proj"))
+        assertEquals("a processor name alone stays", "kashier", MerchantName.key("Kashier"))
+        assertEquals("talabat", MerchantName.key("TALABAT"))
+        assertEquals("", MerchantName.key("  "))
+    }
 }

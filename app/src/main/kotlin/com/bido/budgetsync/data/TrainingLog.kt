@@ -33,7 +33,15 @@ object TrainingLog {
             channel = channel, reason = verdict.reason.name, amount = p?.amount, merchant = p?.merchant ?: "",
             incoming = p?.incoming ?: false, ipn = p?.ipn ?: false, pendingKey = pending?.key ?: "", outcome = reviewed,
         )
-        if (db.messageLogDao().insertIfNew(row)) db.messageLogDao().trim(KEEP)
+        val dao = db.messageLogDao()
+        if (dao.insertIfNew(row)) {
+            dao.trim(KEEP)
+        } else if (pending != null && !pending.isReversal) {
+            // seen before without becoming an item (e.g. "not money" under an older parser): keep the log in step
+            dao.relink(
+                source, sender, bodyHash, receivedAt, row.reason, row.amount, row.merchant, row.incoming, row.ipn, pending.key, reviewed,
+            )
+        }
     }
 
     /** What was saved (or that it was dismissed) for an item in To review. */
