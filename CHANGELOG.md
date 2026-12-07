@@ -26,6 +26,7 @@ Fixes from the training log exported on 7 Dec (60 messages from QNB, HSBC and Te
 - Merchant names padded with spaces ("ALXB                  CA") are shown with single spaces.
 
 ### Changed
+- **A new place starts on the account's usual category:** spending from QNB starts on Going out, from Telda on Breakfast and from HSBC on Moto, when the merchant has never been saved before. A place you saved before keeps the category you gave it. If the usual category doesn't exist (add Moto to use it), the card starts on Other as before.
 - **Category suggestions recognise the same place across banks.** Telda shows "Kashier C Z Coff" and cuts names short ("Ben H Fo"), QNB sends "KASHIER\*C Z COFFEE" and "PAYMOB-\*Ben H for proj". The processor word is ignored and a name that starts like a known one (5 letters or more) gets its category. A processor written with a dash ("PAYMOB-\*") is dropped from the shown name too.
 - Telda money sent to you with a note ("Sent you EGP 100 for "Spotify sub."") starts with the note as its description when no sender is named.
 - Training log: moving money between Telda spaces ("Your transfer from Main Account to Zeit space was successful") is logged as not money; a failed withdrawal mentioning a wrong PIN is logged as failed rather than a one-time code. A message first logged as ignored and later picked up by a look back through the inbox now shows the new verdict and what was saved for it.

@@ -113,13 +113,19 @@ object ReviewLogic {
     /** Names shorter than this are never matched by their start alone. */
     private const val MIN_PREFIX = 5
 
+    /** Where spending from each account usually goes, for a merchant never seen before. */
+    val ACCOUNT_CATEGORIES = mapOf(Accounts.QNB to "Going out", Accounts.TELDA to "Breakfast", Accounts.HSBC to "Moto")
+
     /**
-     * The category to start a spending item on: what was used last for this merchant if it still exists, else Other.
+     * The category to start a spending item on: what was used last for this merchant if it still exists; else the usual
+     * category for [account] ([ACCOUNT_CATEGORIES]) if it exists; else Other.
      * Banks cut names short in different places (Telda "Ben H Fo", QNB "PAYMOB-*Ben H for proj"), so when no name matches
      * exactly, a known name that one of them starts with counts too, the longest first.
      */
-    fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>): String {
-        val fallback = categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
+    fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>, account: String? = null): String {
+        val usual = Accounts.normalize(account)?.let { ACCOUNT_CATEGORIES[it] }
+        val fallback = usual?.let { u -> categories.firstOrNull { it.equals(u, ignoreCase = true) } }
+            ?: categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
         val key = MerchantName.key(merchant)
         if (key.isBlank()) return fallback
         val hit = known[key]

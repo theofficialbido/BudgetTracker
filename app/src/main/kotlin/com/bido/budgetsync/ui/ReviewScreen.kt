@@ -121,9 +121,11 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     val edits = remember { mutableStateMapOf<String, ReviewDraft>() }
     val starts = remember { HashMap<String, ReviewDraft>() }
     fun draftOf(p: PendingSms): ReviewDraft = edits[p.key] ?: starts.getOrPut(p.key) {
-        val category = if (p.incoming || p.isTransfer) Calc.OTHER else ReviewLogic.suggestCategory(p.merchant, known, categories)
         // The account comes from the message or its sender's setting, never a guess: a card without one waits for a choice.
-        ReviewLogic.initialDraft(p, p.account ?: vm.senderAccount(p.sender), category)
+        val account = p.account ?: vm.senderAccount(p.sender)
+        val category =
+            if (p.incoming || p.isTransfer) Calc.OTHER else ReviewLogic.suggestCategory(p.merchant, known, categories, account)
+        ReviewLogic.initialDraft(p, account, category)
     }
 
     var expanded by remember { mutableStateOf<String?>(null) }
