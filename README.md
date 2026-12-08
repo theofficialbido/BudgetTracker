@@ -31,7 +31,16 @@ When you allow it, BudgetSync reads the SMS your bank sends and the payment noti
 
 ## Screenshots
 
-Screenshots will be added with the first published release.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.png" alt="Left to spend, across accounts" width="200"><br><sub>Left to spend, across accounts</sub></td>
+    <td align="center"><img src="docs/screenshots/to-review.png" alt="Bank messages to confirm" width="200"><br><sub>Bank messages to confirm</sub></td>
+    <td align="center"><img src="docs/screenshots/categories.png" alt="Budgets by category" width="200"><br><sub>Budgets by category</sub></td>
+    <td align="center"><img src="docs/screenshots/history.png" alt="History and trends" width="200"><br><sub>History and trends</sub></td>
+  </tr>
+</table>
+
+Shown with the built-in sample data; every name and amount is invented.
 
 ## Download and install
 
