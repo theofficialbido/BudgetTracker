@@ -146,5 +146,6 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
             Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
             Screen.ACCOUNT -> AccountScreen(vm, selectedAccount, categories, onBack = { screen = Screen.HOME })
         }
+        UpdatePrompt(vm)
     }
 }

@@ -24,8 +24,12 @@ import app.budgetsync.data.PlanOverride
 import app.budgetsync.data.PendingSms
 import app.budgetsync.data.ReviewConfirm
 import app.budgetsync.data.Prefs
+import app.budgetsync.data.SampleData
 import app.budgetsync.data.SmsScanScheduler
 import app.budgetsync.data.UpdateCheck
+import app.budgetsync.data.UpdateInfo
+import app.budgetsync.data.UpdateScheduler
+import app.budgetsync.data.UpdateSource
 import app.budgetsync.data.Updater
 import app.budgetsync.data.TrainingExport
 import app.budgetsync.data.TrainingLog
@@ -165,42 +169,135 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         SmsScanScheduler.ensurePeriodic(getApplication())
         BaseCampSync.ensurePeriodic(getApplication())
         BaseCampSync.soon(getApplication())   // a fresh copy for BaseCamp; never waits for it
+        UpdateScheduler.ensure(getApplication())
         Alerts.reschedule(getApplication())   // keeps the 9pm reminder alarm set, also right after an update
         viewModelScope.launch {
             runCatching { SmsInboxScanner.scan(getApplication()) }
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
-            checkForUpdateNow()
+            autoCheckForUpdate()
         }
     }
 
-    // ---- app updates from BaseCamp -------------------------------------------------------------------------------
+    // ---- app updates (GitHub by default, or BaseCamp) --------------------------------------------------------------
 
-    private val _update = MutableStateFlow<UpdateCheck?>(null)
+    private val _update = MutableStateFlow<UpdateCheck?>(Updater.remembered(app))
     val update = _update.asStateFlow()
     private val _checkingUpdate = MutableStateFlow(false)
     val checkingUpdate = _checkingUpdate.asStateFlow()
+    private val _installingUpdate = MutableStateFlow(false)
+    /** The new version is being downloaded, checked and handed to Android's installer. */
+    val installingUpdate = _installingUpdate.asStateFlow()
+    private val _updateProgress = MutableStateFlow<Float?>(null)
+    /** Download progress 0..1; null while unknown. */
+    val updateProgress = _updateProgress.asStateFlow()
+    private val _updateError = MutableStateFlow<String?>(null)
+    val updateError = _updateError.asStateFlow()
+    private val _updateAuto = MutableStateFlow(prefs.updateAuto)
+    val updateAuto = _updateAuto.asStateFlow()
+    private val _updateSource = MutableStateFlow(prefs.updateSource)
+    val updateSource = _updateSource.asStateFlow()
+    private val _updateCheckedMs = MutableStateFlow(prefs.updateCheckedMs)
+    val updateCheckedMs = _updateCheckedMs.asStateFlow()
+    private val _updateSkipped = MutableStateFlow(prefs.updateSkipped)
+    private val _promptDismissed = MutableStateFlow(false)
 
-    /** Asks BaseCamp whether it has a newer build of this app. */
+    /** The new version to offer in the in-app prompt: found, not skipped, and not put off with Later this time. */
+    val updatePrompt: StateFlow<UpdateInfo?> = combine(_update, _updateSkipped, _promptDismissed) { u, skipped, later ->
+        (u as? UpdateCheck.Available)?.info?.takeIf { it.versionName != skipped && !later }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Asks the chosen source (Settings, Updates) whether it has a newer build of this app. */
     fun checkForUpdate() {
         viewModelScope.launch { checkForUpdateNow() }
     }
 
     private suspend fun checkForUpdateNow() {
         _checkingUpdate.value = true
+        _updateError.value = null
         try {
-            _update.value = Updater.check(getApplication())
+            val result = Updater.check(getApplication())
+            _update.value = result
+            _updateCheckedMs.value = prefs.updateCheckedMs
+            if (result is UpdateCheck.Available) _promptDismissed.value = false
         } finally {
             _checkingUpdate.value = false
         }
     }
 
-    /** Downloads the published build and opens Android's installer; the install keeps all app data. */
+    /** The automatic check when the app opens: only when due, and a failure is not shown. */
+    private suspend fun autoCheckForUpdate() {
+        val result = Updater.autoCheck(getApplication()) ?: return
+        if (result !is UpdateCheck.Failed) {
+            _update.value = result
+            _updateCheckedMs.value = prefs.updateCheckedMs
+        }
+    }
+
+    fun setUpdateAuto(on: Boolean) {
+        prefs.updateAuto = on
+        _updateAuto.value = on
+        UpdateScheduler.ensure(getApplication())
+    }
+
+    fun setUpdateSource(source: UpdateSource) {
+        prefs.updateSource = source
+        _updateSource.value = source
+        _update.value = null
+        prefs.updateFound = ""
+        prefs.updateCheckedMs = 0
+        _updateCheckedMs.value = 0
+        checkForUpdate()
+    }
+
+    /** "Later": the prompt goes away until the app is opened again. */
+    fun dismissUpdatePrompt() { _promptDismissed.value = true }
+
+    /** "Skip this version": it is not offered or notified again (a newer one still is). */
+    fun skipUpdate(version: String) {
+        prefs.updateSkipped = version
+        _updateSkipped.value = version
+    }
+
+    /** Downloads the new build, checks it is this app signed by the same key, and opens Android's installer; the install keeps all app data. */
     fun installUpdate() {
+        val info = (_update.value as? UpdateCheck.Available)?.info ?: return
+        if (_installingUpdate.value) return
         viewModelScope.launch {
-            _checkingUpdate.value = true
-            Updater.downloadAndInstall(getApplication())?.let { say(it) }
-            _checkingUpdate.value = false
+            _installingUpdate.value = true
+            _updateError.value = null
+            _updateProgress.value = null
+            Updater.downloadAndInstall(getApplication(), info) { _updateProgress.value = it }?.let { _updateError.value = it; say(it) }
+            _installingUpdate.value = false
+            _updateProgress.value = null
+        }
+    }
+
+    /** Android must allow this app to install apps first; tell the user what to do on the screen that opens. */
+    fun explainInstallPermission() = say("Allow installs from BudgetSync, then tap Update again")
+
+    // ---- sample data (Settings, Sample data; "Try with sample data" on Home) --------------------------------------
+
+    private val _sampleLoaded = MutableStateFlow(prefs.sampleLoaded)
+    /** Invented sample data is in the app (and can be cleared). */
+    val sampleLoaded = _sampleLoaded.asStateFlow()
+
+    fun loadSampleData() {
+        viewModelScope.launch {
+            if (SampleData.load(getApplication())) {
+                _sampleLoaded.value = true
+                refreshWidget()
+                say("Sample data loaded. Clear it in Settings, Data and privacy.")
+            } else say("Sample data can only be loaded into an empty app")
+        }
+    }
+
+    fun clearSampleData() {
+        viewModelScope.launch {
+            SampleData.clear(getApplication())
+            _sampleLoaded.value = false
+            refreshWidget()
+            say("Sample data cleared")
         }
     }
 
@@ -781,13 +878,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Saves where to find BaseCamp, then checks it for a newer build of the app. */
+    /** Saves where to find BaseCamp, then checks it for a newer build of the app if BaseCamp is the update source. */
     fun saveConnection(host: String, token: String) {
         prefs.host = host; prefs.token = token
         _host.value = prefs.host; _token.value = prefs.token
-        checkForUpdate()
+        viewModelScope.launch {
+            _testingConnection.value = true
+            _connectionTest.value = Updater.checkBaseCamp(getApplication())
+            _testingConnection.value = false
+            if (prefs.updateSource == UpdateSource.BASECAMP) checkForUpdateNow()
+        }
         BaseCampSync.soon(getApplication())
     }
+
+    private val _connectionTest = MutableStateFlow<UpdateCheck?>(null)
+    /** The result of the last "Save and test connection" in Settings. */
+    val connectionTest = _connectionTest.asStateFlow()
+    private val _testingConnection = MutableStateFlow(false)
+    val testingConnection = _testingConnection.asStateFlow()
 
     fun setAutoDiscover(on: Boolean) {
         prefs.autoDiscover = on

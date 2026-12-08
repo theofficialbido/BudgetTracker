@@ -14,7 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import java.io.File
 
 /**
- * Installs a new build of this app downloaded from BaseCamp (Settings, Check for update). The APK has the same
+ * Installs a new build of this app downloaded from GitHub or BaseCamp (Settings, Updates). The APK has the same
  * package name, signing key and a higher versionCode, so Android installs it over this app and keeps all its data.
  *
  * On Android 12+ an app may update itself without asking once it is its own installer of record, which it becomes
@@ -24,6 +24,7 @@ import java.io.File
 object SelfUpdater {
     private const val CHANNEL = "app-update"
     private const val NOTIFY_ID = 7301
+    private const val AVAILABLE_ID = 7302
     internal const val ACTION_STATUS = "app.budgetsync.SELF_UPDATE_STATUS"
 
     @Suppress("DEPRECATION")
@@ -56,7 +57,7 @@ object SelfUpdater {
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (inForeground()) runCatching { context.startActivity(confirm) }
         notify(
-            context, "BudgetSync update ready", "Tap to install the new version from BaseCamp.",
+            context, "BudgetSync update ready", "Tap to install the new version.",
             PendingIntent.getActivity(context, 0, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
     }
@@ -64,6 +65,9 @@ object SelfUpdater {
     internal fun failed(context: Context, message: String?) {
         notify(context, "BudgetSync update failed", message ?: "The new version could not be installed.", null)
     }
+
+    /** "A new version is available" (same channel as the install notices); tapping it opens the app. */
+    internal fun announce(context: Context, title: String, text: String, tap: PendingIntent) = notify(context, title, text, tap, AVAILABLE_ID)
 
     internal fun clearNotification(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFY_ID)
 
@@ -73,7 +77,7 @@ object SelfUpdater {
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    private fun notify(context: Context, title: String, text: String, tap: PendingIntent?) {
+    private fun notify(context: Context, title: String, text: String, tap: PendingIntent?, id: Int = NOTIFY_ID) {
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
         val n = NotificationCompat.Builder(context, CHANNEL)
@@ -84,7 +88,7 @@ object SelfUpdater {
             .setAutoCancel(true)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFY_ID, n)
+            NotificationManagerCompat.from(context).notify(id, n)
         } catch (_: SecurityException) {
             // Notifications are off; the dialog still opens if the app is on screen.
         }

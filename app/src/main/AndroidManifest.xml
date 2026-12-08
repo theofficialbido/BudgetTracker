@@ -60,7 +60,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Installer results for updates from BaseCamp. -->
+        <!-- Installer results for app updates. -->
         <receiver
             android:name=".data.SelfUpdateReceiver"
             android:exported="false" />

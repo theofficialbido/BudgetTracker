@@ -13,6 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AssistChip
@@ -132,6 +136,7 @@ fun HomeScreen(
     val allEntries by vm.entries.collectAsState()
     val pending by vm.pending.collectAsState()
     val update by vm.update.collectAsState()
+    val sampleLoaded by vm.sampleLoaded.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
     val balances by vm.balances.collectAsState()
     val haptics = LocalHapticFeedback.current
@@ -243,6 +248,17 @@ fun HomeScreen(
                     }
                 }
 
+                if (sampleLoaded) {
+                    item(key = "sample") {
+                        NoticeRow(
+                            Icons.Rounded.Science, MaterialTheme.colorScheme.tertiary,
+                            title = "Sample data",
+                            subtitle = "Everything here is invented. Tap to clear it in Settings.",
+                            onClick = onSettings, modifier = Side,
+                        )
+                    }
+                }
+
                 if (forecast.plannedTotal > 0 || forecast.leftToSpend != 0.0) {
                     item(key = "pace") { PaceCard(forecast, Side) }
                 }
@@ -316,7 +332,21 @@ fun HomeScreen(
                 if (shown.isEmpty()) {
                     item(key = "empty") {
                         if (entries.isEmpty()) {
-                            EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Tap + to add your first expense.")
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Tap + to add your first expense.")
+                                if (!sampleLoaded) {
+                                    OutlinedButton(onClick = { vm.loadSampleData() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Icon(Icons.Rounded.Science, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(Spacing.sm))
+                                        Text("Try with sample data")
+                                    }
+                                    Text(
+                                        "Invented accounts and entries to look around. Clear them any time in Settings.",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = Spacing.xxl, vertical = Spacing.sm),
+                                    )
+                                }
+                            }
                         } else {
                             EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here", "Nothing in this filter.")
                         }

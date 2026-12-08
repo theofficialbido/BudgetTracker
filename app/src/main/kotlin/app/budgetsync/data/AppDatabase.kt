@@ -54,6 +54,10 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun delete(id: String): Int
 
+    /** Removes the entries made by [SampleData]. */
+    @Query("DELETE FROM expenses WHERE id LIKE '${SampleData.ID_PREFIX}%'")
+    suspend fun deleteSample(): Int
+
     /** Entries paid from, arriving in or moving to [account]. */
     @Query("SELECT COUNT(*) FROM expenses WHERE account = :account COLLATE NOCASE OR toAccount = :account COLLATE NOCASE")
     suspend fun countForAccount(account: String): Int
@@ -112,6 +116,9 @@ interface PlanDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(plan: PlanOverride)
 
+    @Query("DELETE FROM plans WHERE name = :name COLLATE NOCASE")
+    suspend fun delete(name: String)
+
     @Query("UPDATE OR REPLACE plans SET name = :to WHERE name = :from COLLATE NOCASE")
     suspend fun rename(from: String, to: String)
 }
@@ -165,6 +172,10 @@ abstract class PendingSmsDao {
             "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} LIMIT 1"
     )
     abstract suspend fun findSame(sender: String, hash: Int, at: Long): PendingSms?
+
+    /** Removes the items made by [SampleData]. */
+    @Query("DELETE FROM pending_sms WHERE `key` LIKE '${SampleData.KEY_PREFIX}%'")
+    abstract suspend fun deleteSample(): Int
 
     /** Follows an account's new name (or null when it is removed: the waiting items then ask for an account again). */
     @Query("UPDATE pending_sms SET account = :to WHERE account = :from COLLATE NOCASE")

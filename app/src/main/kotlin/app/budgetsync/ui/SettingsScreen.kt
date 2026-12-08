@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -76,6 +77,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -118,6 +120,7 @@ import app.budgetsync.data.ThemeSpec
 import app.budgetsync.data.Themes
 import app.budgetsync.data.TrainingExport
 import app.budgetsync.data.UpdateCheck
+import app.budgetsync.data.UpdateSource
 import app.budgetsync.data.Updater
 import app.budgetsync.notify.TeldaNotifications
 import app.budgetsync.sms.SmsInboxScanner
@@ -176,6 +179,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
     val update by vm.update.collectAsState()
     val checking by vm.checkingUpdate.collectAsState()
+    val installing by vm.installingUpdate.collectAsState()
+    val updateProgress by vm.updateProgress.collectAsState()
+    val updateError by vm.updateError.collectAsState()
+    val updateAuto by vm.updateAuto.collectAsState()
+    val updateSource by vm.updateSource.collectAsState()
+    val updateChecked by vm.updateCheckedMs.collectAsState()
+    val sampleLoaded by vm.sampleLoaded.collectAsState()
+    val connectionTest by vm.connectionTest.collectAsState()
+    val testingConnection by vm.testingConnection.collectAsState()
     val autoDiscover by vm.autoDiscover.collectAsState()
     val syncEnabled by vm.syncEnabled.collectAsState()
     val syncStatus by vm.syncStatus.collectAsState()
@@ -190,6 +202,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val cardAccounts by vm.cardAccounts.collectAsState()
     val theme by vm.theme.collectAsState()
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    var confirmSample by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true) else vm.setSmsEnabled(false)
@@ -197,6 +210,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     LaunchedEffect(smsEnabled) { if (smsEnabled) vm.refreshSenders() }
 
     val installed = remember { Updater.installedVersion(ctx) }
+    val updateSummary = when (val u = update) {
+        is UpdateCheck.Available -> "Version ${u.info.versionName} is available"
+        is UpdateCheck.UpToDate -> "You're up to date"
+        is UpdateCheck.Failed -> null
+        null -> "Installed: ${installed.second} · build ${installed.first}"
+    }?.let { s -> if (updateChecked > 0 && update !is UpdateCheck.Failed) s + "\nLast checked " + lastChecked(updateChecked) else s }
     val themeSummary = themeSummary(theme)
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -346,7 +365,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
 
                 // ---- Sync and updates ----------------------------------------------------------------------------
-                SectionHeader("Sync and updates")
+                SectionHeader("BaseCamp sync")
                 AppCard {
                     Column {
                         SwitchRow(
@@ -381,39 +400,84 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 if (savedToken.isBlank()) " · no code set" else "",
                             onClick = { sheet = SettingsSheet.CONNECTION },
                         )
-                        RowDivider()
-                        Column(Modifier.padding(bottom = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            SettingRow(
-                                Icons.Rounded.SystemUpdate, "App updates",
-                                when (val u = update) {
-                                    is UpdateCheck.Available -> "Update available: ${u.info.versionName} (build ${u.info.versionCode})"
-                                    is UpdateCheck.UpToDate -> "You have the latest version"
-                                    is UpdateCheck.Failed -> null
-                                    null -> "Installed: ${installed.second}"
-                                },
-                            ) {
-                                InfoButton("App updates", "Updates come from BaseCamp and install over this app, so your entries, plans, categories and settings are kept.")
-                            }
-                            (update as? UpdateCheck.Failed)?.let {
+                    }
+                }
+
+                // ---- Updates -------------------------------------------------------------------------------------
+                SectionHeader("Updates")
+                AppCard {
+                    Column(Modifier.padding(bottom = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        SettingRow(
+                            Icons.Rounded.SystemUpdate, "BudgetSync ${installed.second}",
+                            updateSummary,
+                        ) {
+                            InfoButton(
+                                "App updates",
+                                "BudgetSync looks for new versions on GitHub (api.github.com), at most once a day when automatic checks are on. " +
+                                    "Nothing about you or your budget is sent. A new version installs over this app, so your entries, plans, " +
+                                    "categories and settings are kept. The download is only installed if it is BudgetSync signed with the same key as this app.",
+                            )
+                        }
+                        (update as? UpdateCheck.Failed)?.let {
+                            Text(
+                                it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = Spacing.md),
+                            )
+                        }
+                        updateError?.let {
+                            Text(
+                                it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = Spacing.md),
+                            )
+                        }
+                        if (installing) {
+                            val p = updateProgress
+                            Column(Modifier.padding(horizontal = Spacing.md)) {
+                                if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 Text(
-                                    it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(horizontal = Spacing.md),
+                                    if (p != null) "Downloading ${(p * 100).toInt()}%" else "Downloading…",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            FlowRow(
-                                Modifier.padding(horizontal = Spacing.md),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            ) {
-                                OutlinedButton(onClick = { vm.checkForUpdate() }, enabled = !checking, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text(if (checking) "Working…" else "Check for update")
-                                }
-                                if (update is UpdateCheck.Available) {
-                                    Button(
-                                        onClick = { if (canInstall) vm.installUpdate() else Updater.openInstallPermissionSettings(ctx) },
-                                        enabled = !checking, modifier = Modifier.heightIn(min = 48.dp),
-                                    ) { Text(if (canInstall) "Download and install" else "Allow installs, then tap again") }
-                                }
+                        }
+                        FlowRow(
+                            Modifier.padding(horizontal = Spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            OutlinedButton(onClick = { vm.checkForUpdate() }, enabled = !checking && !installing, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(if (checking) "Checking…" else "Check now")
                             }
+                            if (update is UpdateCheck.Available) {
+                                Button(
+                                    onClick = { if (canInstall) vm.installUpdate() else { vm.explainInstallPermission(); Updater.openInstallPermissionSettings(ctx) } },
+                                    enabled = !checking && !installing, modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("Update") }
+                            }
+                        }
+                        RowDivider()
+                        SwitchRow(
+                            Icons.Rounded.Refresh, "Check for updates automatically",
+                            if (updateAuto) "Once a day, on Wi-Fi or mobile data" else "Off. Use Check now.", updateAuto,
+                        ) { vm.setUpdateAuto(it) }
+                        RowDivider()
+                        Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            Text("Update source", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                SegmentedButton(
+                                    selected = updateSource == UpdateSource.GITHUB, onClick = { vm.setUpdateSource(UpdateSource.GITHUB) },
+                                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                ) { Text("GitHub") }
+                                SegmentedButton(
+                                    selected = updateSource == UpdateSource.BASECAMP, onClick = { vm.setUpdateSource(UpdateSource.BASECAMP) },
+                                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                ) { Text("BaseCamp") }
+                            }
+                            Text(
+                                if (updateSource == UpdateSource.GITHUB) "Official releases on GitHub (default)."
+                                else "Builds served by BaseCamp on your local network. Set it up under BaseCamp sync, Connection.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -425,6 +489,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Icons.Rounded.Description, "Message log",
                         "${if (trainingLog) "On" else "Off"} · $trainingCount message${if (trainingCount == 1) "" else "s"} kept on this phone",
                         onClick = { sheet = SettingsSheet.TRAINING },
+                    )
+                    RowDivider()
+                    NavRow(
+                        Icons.Rounded.Science, "Sample data",
+                        if (sampleLoaded) "Loaded. Tap to remove it and everything it made." else "Fill the app with invented accounts and entries to explore it.",
+                        onClick = { confirmSample = true },
                     )
                 }
 
@@ -440,12 +510,32 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         }
     }
 
+    if (confirmSample) {
+        AlertDialog(
+            onDismissRequest = { confirmSample = false },
+            title = { Text(if (sampleLoaded) "Clear sample data?" else "Load sample data?") },
+            text = {
+                Text(
+                    if (sampleLoaded) "Removes the invented accounts, entries, budgets and waiting messages. Anything you added yourself stays."
+                    else "Adds invented accounts, about two months of entries, budgets and a few items to review, so you can look around. " +
+                        "You can remove them again here. It is only offered while the app has no entries of its own.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmSample = false; if (sampleLoaded) vm.clearSampleData() else vm.loadSampleData() }) {
+                    Text(if (sampleLoaded) "Clear" else "Load")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmSample = false }) { Text("Cancel") } },
+        )
+    }
+
     when (sheet) {
         SettingsSheet.CUSTOM_THEME -> CustomThemeSheet(vm, theme, onDismiss = { sheet = null })
         SettingsSheet.SENDERS -> SendersSheet(vm, onDismiss = { sheet = null })
         SettingsSheet.CARDS -> CardsSheet(vm, onDismiss = { sheet = null })
         SettingsSheet.REMINDER_TIME -> ReminderTimeDialog(reminderHour, onPick = { vm.setReminderHour(it) }, onDismiss = { sheet = null })
-        SettingsSheet.CONNECTION -> ConnectionSheet(vm, savedHost, savedToken, autoDiscover, checking, onDismiss = { sheet = null })
+        SettingsSheet.CONNECTION -> ConnectionSheet(vm, savedHost, savedToken, autoDiscover, testingConnection, connectionTest, onDismiss = { sheet = null })
         SettingsSheet.TRAINING -> TrainingSheet(vm, trainingLog, trainingCount, onDismiss = { sheet = null })
         null -> {}
     }
@@ -760,7 +850,7 @@ private fun ReminderTimeDialog(hour: Int, onPick: (Int) -> Unit, onDismiss: () -
 /** Where to find BaseCamp: automatically on the Wi-Fi, a (backup) address, and the code; then save and test. */
 @Composable
 private fun ConnectionSheet(
-    vm: MainViewModel, savedHost: String, savedToken: String, autoDiscover: Boolean, checking: Boolean, onDismiss: () -> Unit,
+    vm: MainViewModel, savedHost: String, savedToken: String, autoDiscover: Boolean, checking: Boolean, test: UpdateCheck?, onDismiss: () -> Unit,
 ) {
     var host by remember(savedHost) { mutableStateOf(savedHost) }
     var token by remember(savedToken) { mutableStateOf(savedToken) }
@@ -783,8 +873,7 @@ private fun ConnectionSheet(
             onClick = { vm.saveConnection(host, token) }, enabled = !checking,
             shape = RoundedCornerShape(Corners.tile), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text(if (checking) "Working…" else "Save and test connection") }
-        val update by vm.update.collectAsState()
-        when (val u = update) {
+        when (val u = test) {
             is UpdateCheck.Failed -> Text(u.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             is UpdateCheck.UpToDate, is UpdateCheck.Available -> Text("Connected to BaseCamp.", color = incomeColor(), style = MaterialTheme.typography.bodySmall)
             null -> {}
@@ -1107,5 +1196,17 @@ private fun InfoButton(title: String, text: String) {
             text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = { open = false }) { Text("Got it") } },
         )
+    }
+}
+
+/** "today at 14:05", "yesterday at 09:30" or "12 Mar at 18:00". */
+private fun lastChecked(ms: Long): String {
+    val at = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+    val time = at.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+    val today = java.time.LocalDate.now()
+    return when (at.toLocalDate()) {
+        today -> "today at $time"
+        today.minusDays(1) -> "yesterday at $time"
+        else -> at.format(DateTimeFormatter.ofPattern("d MMM", Locale.US)) + " at $time"
     }
 }

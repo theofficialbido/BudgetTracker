@@ -26,6 +26,8 @@ When you allow it, BudgetSync reads the SMS your bank sends and the payment noti
 - **Quick to use.** Quick-add chips for what you repeat, a home-screen widget, launcher shortcuts, an evening reminder and optional category alerts.
 - **History at a glance.** Six months of spending and income, month-to-month comparison and a breakdown by category.
 - **Looks the way you like.** Light, dark or system mode, eight colour themes, a custom theme and wallpaper colours on Android 12 and later.
+- **Automatic updates.** BudgetSync checks GitHub Releases once a day (switch it off, or check by hand, in Settings, Updates), shows what is new and installs the new version over the old one after verifying it is signed with the same key. BaseCamp can still be used as the update source.
+- **Try before you commit.** On a fresh install, "Try with sample data" fills the app with invented accounts, entries and budgets; clear it any time in Settings, Data and privacy, Sample data.
 
 ## Screenshots
 
@@ -40,7 +42,7 @@ BudgetSync needs **Android 8.0 (API 26) or later**.
 1. On your phone, download `app-release.apk` from the latest release.
 2. Open the file. If Android asks, allow your browser or file manager to install unknown apps (Settings, Apps, Special app access, Install unknown apps).
 3. Tap Install, then Open.
-4. A newer release installs over the old one and keeps your data, as long as both are signed with the same key.
+4. A newer release installs over the old one and keeps your data, as long as both are signed with the same key. From then on the app offers new versions itself (Settings, Updates; the first time, Android asks you to allow BudgetSync to install apps).
 
 ## Getting started
 
@@ -65,7 +67,7 @@ Amounts are shown in EGP. One-time codes and declined or failed payments are ign
 
 ## Privacy and permissions
 
-Everything is stored on the phone in a local database. BudgetSync has no account, no analytics and no cloud backend, and Android backup of its data is turned off. Nothing leaves the phone unless you pair it with BaseCamp on your own network.
+Everything is stored on the phone in a local database. BudgetSync has no account, no analytics and no cloud backend, and Android backup of its data is turned off. Nothing leaves the phone unless you pair it with BaseCamp on your own network. The one other connection is the update check, a plain request to api.github.com (and the release download from GitHub) that sends no personal data, no budget data and no identifiers; switch it off in Settings, Updates.
 
 | Permission | Why it is needed |
 | --- | --- |
@@ -74,14 +76,14 @@ Everything is stored on the phone in a local database. BudgetSync has no account
 | `POST_NOTIFICATIONS` | The evening reminder, category alerts, balance-check notices and update notices. |
 | `RECEIVE_BOOT_COMPLETED` | Set the evening reminder again after a restart or an app update. |
 | `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Find and talk to BaseCamp on your local network (mDNS discovery and signed requests). Only used once you pair with BaseCamp. |
-| `REQUEST_INSTALL_PACKAGES` | Install an update downloaded from your own BaseCamp, after Android asks you. |
+| `REQUEST_INSTALL_PACKAGES` | Install an update you chose to download (from GitHub Releases, or from your own BaseCamp), after Android asks you. The download is refused unless it is BudgetSync signed with the same key. |
 | Launcher app visibility (`<queries>`) | List installed apps so you can use a bank app's icon as an account's icon. |
 
 The optional message log (Settings, Data and privacy, Message log) is off by default. When switched on, it keeps the messages read and what was made of them on the phone, with one-time-code digits masked, so you can export it and report a message the app misread.
 
 ## Works great with
 
-- **BaseCamp**, a companion desktop app on the same local network. BudgetSync can send it a read-only copy of your budget (about 10 seconds after a change, when the app opens and every hour) and receive app updates from it. Requests are signed with a pairing code shown in BaseCamp, and the code itself is never sent. The format is described in [docs/sync-contract-v2.md](docs/sync-contract-v2.md). Pair in Settings, Sync and updates.
+- **BaseCamp**, a companion desktop app on the same local network. BudgetSync can send it a read-only copy of your budget (about 10 seconds after a change, when the app opens and every hour) and, if you choose it as the update source in Settings, Updates, receive app updates from it. Requests are signed with a pairing code shown in BaseCamp, and the code itself is never sent. The format is described in [docs/sync-contract-v2.md](docs/sync-contract-v2.md). Pair in Settings, BaseCamp sync.
 - **Jarvis**, an Android assistant app. When both apps are signed with the same key, Jarvis can list your categories, accounts and recent entries, read a month summary and add an expense, through a content provider protected by the signature permission `app.budgetsync.permission.ASSISTANT` (authority `app.budgetsync.assistant`).
 
 Both are optional. BudgetSync works fully on its own.
@@ -105,6 +107,8 @@ Requirements: JDK 17 and the Android SDK (platform 35). Point Gradle at the SDK 
 ```
 
 The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
+
+The in-app updater looks at the GitHub repository `theofficialbido/BudgetTracker`. A fork can point it at its own releases with `./gradlew assembleRelease -PupdateRepo=owner/repo` (tags such as `v1.23`, with the APK attached to the release).
 
 ### Release signing
 

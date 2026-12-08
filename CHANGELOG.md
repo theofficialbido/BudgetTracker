@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.23
+
+### Added
+- **Automatic updates.** Settings, Updates checks GitHub Releases at most once a day (switch it off, or use Check now), shows a notification and an in-app prompt with the release notes and Update, Later and Skip this version. The download is only installed if its package name and signing key match the installed app. BaseCamp stays available as an optional update source.
+- **Sample data.** "Try with sample data" on an empty Home, and Settings, Data and privacy, Sample data, to load or clear invented accounts, about two months of entries, budgets and items to review. It is only offered while the app has no data of its own and removes only what it added.
+
+### Changed
+- Settings, "Sync and updates" is now "BaseCamp sync" (the copy for BaseCamp and its connection) plus a separate "Updates" section.
+- The update source repository can be set when building with `-PupdateRepo=owner/repo`.
+
 ## 1.22 (first public release)
 
 BudgetSync now installs as its own app (`app.budgetsync`). It does not replace or read data from earlier private builds; a fresh install starts with an empty budget.

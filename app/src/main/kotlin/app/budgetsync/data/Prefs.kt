@@ -264,6 +264,46 @@ class Prefs(context: Context) {
         get() = sp.getLong("lastSyncTryMs", 0L)
         set(v) = sp.edit().putLong("lastSyncTryMs", v).apply()
 
+
+    // ---- app updates (Settings, Updates) -----------------------------------------------------------------------
+
+    /** Where updates come from: GitHub releases unless BaseCamp was chosen. */
+    var updateSource: UpdateSource
+        get() = runCatching { UpdateSource.valueOf(sp.getString("updateSource", null) ?: "") }.getOrDefault(UpdateSource.GITHUB)
+        set(v) = sp.edit().putString("updateSource", v.name).apply()
+
+    /** Look for a newer version once a day. On unless switched off. */
+    var updateAuto: Boolean
+        get() = sp.getBoolean("updateAuto", true)
+        set(v) = sp.edit().putBoolean("updateAuto", v).apply()
+
+    /** When the last successful check was made (0 = never). */
+    var updateCheckedMs: Long
+        get() = sp.getLong("updateCheckedMs", 0L)
+        set(v) = sp.edit().putLong("updateCheckedMs", v).apply()
+
+    /** A version the user chose "Skip this version" for; it is not offered or notified again. */
+    var updateSkipped: String
+        get() = sp.getString("updateSkipped", "") ?: ""
+        set(v) = sp.edit().putString("updateSkipped", v).apply()
+
+    /** The version a notification was last shown for, so each version is announced once. */
+    var updateNotified: String
+        get() = sp.getString("updateNotified", "") ?: ""
+        set(v) = sp.edit().putString("updateNotified", v).apply()
+
+    /** The newer build found by the last check as [UpdateInfo] JSON, empty when up to date. */
+    var updateFound: String
+        get() = sp.getString("updateFound", "") ?: ""
+        set(v) = sp.edit().putString("updateFound", v).apply()
+
+    // ---- sample data (Settings, Sample data) ---------------------------------------------------------------------
+
+    /** The sample data is loaded; entries made by it are marked in the database and are removed by "Clear sample data". */
+    var sampleLoaded: Boolean
+        get() = sp.getBoolean("sampleLoaded", false)
+        set(v) = sp.edit().putBoolean("sampleLoaded", v).apply()
+
     /** Calls [onChange] with the key whenever a setting changes, until the returned function is called. */
     fun listen(onChange: (String) -> Unit): () -> Unit {
         val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> key?.let(onChange) }
