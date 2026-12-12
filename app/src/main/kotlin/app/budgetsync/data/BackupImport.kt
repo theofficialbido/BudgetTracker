@@ -49,7 +49,35 @@ object BackupImport {
         val dbVersion: Int,
         val createdAt: Long,
         val entries: Int,
-    )
+        val packageName: String = "",
+    ) {
+        /** The backup was made by the earlier private build, whose built-in categories and fixed accounts differ from this app's. */
+        val fromLegacyBuild: Boolean get() = packageName == LEGACY_PACKAGE
+    }
+
+    /** The package of the earlier private build. */
+    const val LEGACY_PACKAGE = "com.bido.budgetsync"
+
+    /** The earlier private build's four accounts, in the order it always showed them; QNB was its main account. */
+    val LEGACY_ACCOUNT_ORDER = listOf("QNB", "HSBC", "Telda", "Cash")
+
+    /**
+     * Puts the accounts of a database from the earlier private build in [LEGACY_ACCOUNT_ORDER], other names after them.
+     * That build saved accounts with "insert or replace", which moves an edited row to the end, while the update to this
+     * app's database (MIGRATION_10_11) takes each account's place, and the main account, from the row order. Rewriting the
+     * rows in order first makes QNB the main account and keeps QNB, HSBC, Telda, Cash. For a database before version 11.
+     */
+    fun legacyAccountOrderSql(): List<String> {
+        val rank = LEGACY_ACCOUNT_ORDER.withIndex()
+            .joinToString(" ") { (i, name) -> "WHEN '${name.lowercase()}' THEN $i" }
+        return listOf(
+            "CREATE TEMP TABLE accounts_in_order AS SELECT * FROM accounts",
+            "DELETE FROM accounts",
+            "INSERT INTO accounts SELECT * FROM accounts_in_order " +
+                "ORDER BY CASE lower(name) $rank ELSE ${LEGACY_ACCOUNT_ORDER.size} END, lower(name)",
+            "DROP TABLE accounts_in_order",
+        )
+    }
 
     /** What kind of file a zip entry is. [name] is the file name for a photo and empty for the others. */
     enum class Kind { MANIFEST, DATABASE, PREFS, PHOTO }
@@ -85,6 +113,7 @@ object BackupImport {
             dbVersion = dbVersion,
             createdAt = o.optLong("createdAt", 0L),
             entries = o.optInt("entries", 0),
+            packageName = o.optString("package", ""),
         )
     }
 
@@ -236,6 +265,7 @@ object BackupImport {
                 // 1. Everything that can fail while the current data is still in use: stage the new database next to the
                 //    old one, and keep a copy of the old one (after folding its write-ahead log in).
                 source.copyTo(staged, overwrite = true)
+                if (preview.manifest.fromLegacyBuild) orderLegacyAccounts(staged)
                 runCatching { AppDatabase.get(app).openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() } }
                 safety.deleteRecursively()
                 safety.mkdirs()
@@ -252,7 +282,7 @@ object BackupImport {
             //    reading it may end the process at any moment. The current settings are kept to put back if the swap fails.
             val sp = app.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
             val oldPrefs = sp.all.filterValues { it != null }.mapValues { it.value!! }
-            writePrefs(app, preview.prefs)
+            writePrefs(app, preview.prefs, legacyCategories = preview.manifest.fromLegacyBuild)
             runCatching { copyPhotos(app, File(preview.dir, PHOTO_DIR)) }
 
             // 3. Point of no return: close Room and swap the files. If the swap fails, put the old database and settings back.
@@ -274,11 +304,36 @@ object BackupImport {
         }
     }
 
-    private fun writePrefs(context: Context, prefs: Map<String, Any>) {
+    /**
+     * Rewrites the staged database's accounts in [LEGACY_ACCOUNT_ORDER] (see [legacyAccountOrderSql]), before Room updates
+     * it. Skipped for a database that already has this app's account columns (version 11 and later).
+     */
+    private fun orderLegacyAccounts(file: File) {
+        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            val version = db.rawQuery("PRAGMA user_version", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (version >= 11) return
+            db.beginTransaction()
+            try {
+                legacyAccountOrderSql().forEach { db.execSQL(it) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } finally {
+            db.close()
+        }
+        // A clean close folds any write-ahead log back in; leave nothing beside the file that is renamed into place.
+        listOf("-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
+    }
+
+    private fun writePrefs(context: Context, prefs: Map<String, Any>, legacyCategories: Boolean) {
         val sp = context.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
         val edit = sp.edit()
         // Everything of this install's own stays (pairing code, update and sync state); the rest is replaced by the backup.
         sp.all.keys.filter { isImportableKey(it) && it !in prefs }.forEach { edit.remove(it) }
+        // The earlier private build had other built-in categories; keep them, so its plans and renamed categories still fit.
+        if (legacyCategories) edit.putString(Prefs.BUILT_IN_CATEGORIES, Calc.LEGACY_CATEGORIES.joinToString("\n"))
         for ((key, value) in prefs) {
             when (value) {
                 is String -> edit.putString(key, value)

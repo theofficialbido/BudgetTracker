@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25
+
+### Fixed
+- **Import from old version keeps your categories and account order.** An import from the earlier private build now keeps that build's own categories (Claude subscription, Breakfast, Going out, Other) with their plans, instead of showing this app's generic ones and putting that spending under Other. The accounts keep the old order, QNB, HSBC, Telda, Cash, with QNB as the main account. If you already imported, import the same backup file again.
+
 ## 1.24
 
 ### Added

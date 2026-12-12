@@ -111,4 +111,15 @@ class BackupImportTest {
             assertThrows(name, BackupException::class.java) { BackupImport.classifyEntry(name) }
         }
     }
+
+    @Test fun legacyBuildIsRecognisedByItsPackage() {
+        assertTrue(BackupImport.parseManifest(manifest()).fromLegacyBuild)
+        assertFalse(BackupImport.parseManifest(manifest().replace("com.bido.budgetsync", "app.budgetsync")).fromLegacyBuild)
+    }
+
+    @Test fun legacyAccountsAreRewrittenInTheirOldOrder() {
+        val sql = BackupImport.legacyAccountOrderSql()
+        assertEquals(4, sql.size)
+        assertTrue(sql[2].contains("WHEN 'qnb' THEN 0 WHEN 'hsbc' THEN 1 WHEN 'telda' THEN 2 WHEN 'cash' THEN 3 ELSE 4"))
+    }
 }

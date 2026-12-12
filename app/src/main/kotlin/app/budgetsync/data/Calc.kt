@@ -54,9 +54,30 @@ object Calc {
     /** Catches entries whose category no longer exists, so it always keeps this name. */
     const val OTHER = "Other"
     /** The categories a fresh install starts with. Each can be renamed, and more can be added. */
-    val DEFAULT_CATEGORIES = listOf(
+    val STANDARD_CATEGORIES = listOf(
         "Groceries", "Dining out", "Transport", "Bills", "Shopping", "Health", "Entertainment", "Subscriptions", OTHER,
     )
+
+    /**
+     * The built-in categories of the earlier private build. An install that imported its data keeps these instead of
+     * [STANDARD_CATEGORIES], so its plans, emoji and renamed categories mean what they meant there.
+     */
+    val LEGACY_CATEGORIES = listOf("Claude subscription", "Breakfast", "Going out", OTHER)
+
+    @Volatile private var builtIns: List<String> = STANDARD_CATEGORIES
+
+    /** This install's built-in categories: [STANDARD_CATEGORIES] unless [useBuiltIns] chose others. */
+    val DEFAULT_CATEGORIES: List<String> get() = builtIns
+
+    /** Sets this install's built-in categories (from Prefs, when the database opens). Empty means the standard ones; Other is always kept. */
+    fun useBuiltIns(names: List<String>) {
+        val list = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        builtIns = when {
+            list.isEmpty() -> STANDARD_CATEGORIES
+            list.any { it.equals(OTHER, ignoreCase = true) } -> list
+            else -> list + OTHER
+        }
+    }
 
     fun entries(local: List<Expense>): List<Entry> =
         local.map {

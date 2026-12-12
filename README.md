@@ -3,7 +3,7 @@
 A private, on-device budget tracker for Android that reads your bank messages, so logging spending takes a tap instead of a spreadsheet.
 
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-1.24-blue)
+![Version](https://img.shields.io/badge/version-1.25-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
 ![Data](https://img.shields.io/badge/data-stays%20on%20device-2E7D32)
 

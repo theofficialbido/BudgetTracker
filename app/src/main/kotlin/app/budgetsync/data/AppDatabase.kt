@@ -486,6 +486,9 @@ abstract class AppDatabase : RoomDatabase() {
             check(!restoring) { "The database is being replaced by an import" }
             instance ?: run {
                 val app = context.applicationContext
+                // Which categories are built in (an install imported from the earlier private build keeps that build's);
+                // everything that works out categories opens the database first.
+                runCatching { Calc.useBuiltIns(Prefs(app).builtInCategories) }
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,

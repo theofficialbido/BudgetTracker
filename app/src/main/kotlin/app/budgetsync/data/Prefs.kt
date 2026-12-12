@@ -250,6 +250,14 @@ class Prefs(context: Context) {
         get() = CategoryOrder.decode(sp.getString("categoryOrder", "") ?: "")
         set(v) = sp.edit().putString("categoryOrder", CategoryOrder.encode(v)).apply()
 
+    /**
+     * This install's built-in categories, one per line; empty for [Calc.STANDARD_CATEGORIES]. Set by Import from old version
+     * to [Calc.LEGACY_CATEGORIES], and read into [Calc] when the database opens.
+     */
+    var builtInCategories: List<String>
+        get() = (sp.getString(BUILT_IN_CATEGORIES, "") ?: "").lines().filter { it.isNotBlank() }
+        set(v) = sp.edit().putString(BUILT_IN_CATEGORIES, v.joinToString("\n")).apply()
+
     /** Send a copy of the budget to BaseCamp after each change and every hour. On unless switched off. */
     var syncEnabled: Boolean
         get() = sp.getBoolean("syncEnabled", true)
@@ -314,5 +322,8 @@ class Prefs(context: Context) {
     companion object {
         /** Used only when automatic discovery finds nothing; the user enters BaseCamp's address in Settings. */
         const val DEFAULT_HOST = ""
+
+        /** The key of [builtInCategories]. */
+        const val BUILT_IN_CATEGORIES = "builtInCategories"
     }
 }
