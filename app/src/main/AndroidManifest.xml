@@ -47,6 +47,15 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Opens the app again after Import from old version, from a process of its own (see BackupImport.restart). -->
+        <activity
+            android:name=".data.RestartActivity"
+            android:process=":restart"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".data.ReminderReceiver"
             android:exported="false" />

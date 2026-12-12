@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -76,6 +77,8 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -113,6 +116,8 @@ import app.budgetsync.MainViewModel
 import app.budgetsync.data.AccountSetting
 import app.budgetsync.data.Accounts
 import app.budgetsync.data.AlertRules
+import app.budgetsync.data.BackupException
+import app.budgetsync.data.BackupImport
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.ThemeChoice
 import app.budgetsync.data.ThemeMode
@@ -203,6 +208,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val theme by vm.theme.collectAsState()
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var confirmSample by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var importPreview by remember { mutableStateOf<BackupImport.Preview?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            importing = true
+            try {
+                importPreview = BackupImport.inspect(ctx, uri)
+            } catch (e: BackupException) {
+                snackbar.showSnackbar(e.message ?: "Could not read this backup file.")
+            } finally {
+                importing = false
+            }
+        }
+    }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true) else vm.setSmsEnabled(false)
@@ -218,7 +239,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     }?.let { s -> if (updateChecked > 0 && update !is UpdateCheck.Failed) s + "\nLast checked " + lastChecked(updateChecked) else s }
     val themeSummary = themeSummary(theme)
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         Column(
             Modifier
                 .padding(bottom = pad.calculateBottomPadding())
@@ -496,6 +517,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         if (sampleLoaded) "Loaded. Tap to remove it and everything it made." else "Fill the app with invented accounts and entries to explore it.",
                         onClick = { confirmSample = true },
                     )
+                    RowDivider()
+                    NavRow(
+                        Icons.Rounded.SwapHoriz, "Import from old version",
+                        if (importing) "Reading the backup…" else "Bring in everything from the earlier Budget Tracker app",
+                        onClick = { if (!importing) pickBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    )
                 }
 
                 // ---- About ---------------------------------------------------------------------------------------
@@ -527,6 +554,42 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             },
             dismissButton = { TextButton(onClick = { confirmSample = false }) { Text("Cancel") } },
+        )
+    }
+
+    importPreview?.let { p ->
+        val date = if (p.manifest.createdAt > 0) {
+            java.time.Instant.ofEpochMilli(p.manifest.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+        } else "an unknown date"
+        AlertDialog(
+            onDismissRequest = { BackupImport.discard(p); importPreview = null },
+            title = { Text("Import from old version?") },
+            text = {
+                Text(
+                    "Import ${p.entries} ${if (p.entries == 1) "entry" else "entries"}, ${p.accounts} account${if (p.accounts == 1) "" else "s"} " +
+                        "and your settings from version ${p.manifest.appVersionName} (backed up on $date)? " +
+                        "This replaces everything currently in this app. A copy of what is here now is kept on this phone. " +
+                        "BudgetSync restarts when it is done.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    importPreview = null
+                    scope.launch {
+                        importing = true
+                        try {
+                            BackupImport.apply(ctx, p)
+                        } catch (e: BackupException) {
+                            BackupImport.discard(p)
+                            snackbar.showSnackbar(e.message ?: "The import failed.")
+                        } finally {
+                            importing = false
+                        }
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { BackupImport.discard(p); importPreview = null }) { Text("Cancel") } },
         )
     }
 

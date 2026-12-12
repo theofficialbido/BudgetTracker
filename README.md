@@ -3,7 +3,7 @@
 A private, on-device budget tracker for Android that reads your bank messages, so logging spending takes a tap instead of a spreadsheet.
 
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-1.22-blue)
+![Version](https://img.shields.io/badge/version-1.24-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
 ![Data](https://img.shields.io/badge/data-stays%20on%20device-2E7D32)
 
@@ -62,6 +62,17 @@ BudgetSync needs **Android 8.0 (API 26) or later**.
 5. If your bank or wallet sends app notifications instead, switch on reading them in the same section and allow Notification access when Android asks.
 6. Review new items in **To review** on Home: swipe left to save a card as suggested, swipe right to dismiss it, or tap it to change the amount, category or account first. The first time a message mentions a card or account number, confirming it links that number to the chosen account.
 7. Set a plan for each category from Home, then add the widget to your home screen if you want the daily amount at a glance.
+
+### Moving from the earlier private build
+
+If you used the earlier private Budget Tracker app (package `com.bido.budgetsync`), it can't be updated in place, because it is a separate app with its own signing key. You can still bring everything over:
+
+1. In the old app, open **Settings** and tap **Back up for the new app**. Save the file somewhere you can find it (Downloads is fine).
+2. Install this app.
+3. Open **Settings, Data and privacy, Import from old version** and pick the file. Check the summary and tap Import. This replaces what is in the new app, keeps a copy of it on the phone first, and restarts the app.
+4. Enter the BaseCamp pairing code again if you use BaseCamp. The code is not part of the backup.
+
+Your entries, accounts, categories, plans, items in To review, settings and account photos come across. You can uninstall the old app once you have checked the numbers.
 
 ### Supported banks
 

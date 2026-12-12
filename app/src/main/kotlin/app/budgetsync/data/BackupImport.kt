@@ -1,0 +1,337 @@
+package app.budgetsync.data
+
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import app.budgetsync.MainActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipInputStream
+
+/** A backup that cannot be imported; [message] is written for the person using the app. */
+class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * Takes over everything from the earlier private build (package com.bido.budgetsync), which saves a zip with its database,
+ * its settings and its account photos (see [parseManifest] for the file layout). The first half of this object is plain
+ * Kotlin so it can be tested; [inspect] and [apply] do the file work.
+ */
+object BackupImport {
+    const val FORMAT = "budgetsync-backup"
+    const val FORMAT_VERSION = 1
+
+    /** The database version of this app: a backup up to this version is migrated by Room when the app next opens it. */
+    const val DB_VERSION = 11
+
+    private const val DB_NAME = "budgetsync.db"
+    private const val PHOTO_DIR = "account_looks"
+    private const val MANIFEST_ENTRY = "manifest.json"
+    private const val DB_ENTRY = "budgetsync.db"
+    private const val PREFS_ENTRY = "prefs.json"
+    private const val NEWER = "This backup is from a newer version; update BudgetSync first."
+    private const val NOT_A_BACKUP = "This file is not a BudgetSync backup."
+
+    /** A single zip entry may not unpack to more than this (guards against a zip bomb). */
+    private const val MAX_ENTRY_BYTES = 1L shl 30
+
+    /** Settings that belong to this install, not to the backup: the pairing code, the sample data mark, update state and sync state. */
+    private val SKIPPED_KEYS = setOf("token", "sampleLoaded", "cachedState", "lastSyncOkMs", "lastSyncTryMs")
+
+    /** What the manifest says about the backup. */
+    data class Manifest(
+        val appVersionName: String,
+        val appVersionCode: Long,
+        val dbVersion: Int,
+        val createdAt: Long,
+        val entries: Int,
+    )
+
+    /** What kind of file a zip entry is. [name] is the file name for a photo and empty for the others. */
+    enum class Kind { MANIFEST, DATABASE, PREFS, PHOTO }
+
+    data class Slot(val kind: Kind, val name: String = "")
+
+    /** What the confirmation dialog shows, and what [apply] needs: the unpacked pieces in a temporary folder. */
+    data class Preview(
+        val dir: File,
+        val manifest: Manifest,
+        val prefs: Map<String, Any>,
+        val entries: Int,
+        val accounts: Int,
+        val categories: Int,
+        val photos: Int,
+    )
+
+    // ---- the pure part ---------------------------------------------------------------------------------------------
+
+    /** Reads and checks manifest.json. Throws [BackupException] with a clear message when this app cannot import the backup. */
+    fun parseManifest(json: String, maxDbVersion: Int = DB_VERSION): Manifest {
+        val o = try { JSONObject(json) } catch (e: JSONException) { throw BackupException(NOT_A_BACKUP, e) }
+        if (o.optString("format") != FORMAT) throw BackupException(NOT_A_BACKUP)
+        val formatVersion = o.optInt("formatVersion", 0)
+        if (formatVersion > FORMAT_VERSION) throw BackupException(NEWER)
+        if (formatVersion != FORMAT_VERSION) throw BackupException(NOT_A_BACKUP)
+        val dbVersion = o.optInt("dbVersion", 0)
+        if (dbVersion > maxDbVersion) throw BackupException(NEWER)
+        if (dbVersion < 1) throw BackupException(NOT_A_BACKUP)
+        return Manifest(
+            appVersionName = o.optString("appVersionName", "").ifBlank { "unknown" },
+            appVersionCode = o.optLong("appVersionCode", 0L),
+            dbVersion = dbVersion,
+            createdAt = o.optLong("createdAt", 0L),
+            entries = o.optInt("entries", 0),
+        )
+    }
+
+    /** Whether a setting from the backup may be written here (never the pairing code, sample mark, update or sync state). */
+    fun isImportableKey(key: String): Boolean = key !in SKIPPED_KEYS && !key.startsWith("update")
+
+    /**
+     * Turns prefs.json into typed values: String, Boolean, Int, Long, Float or Set of String. Keys that must not be imported
+     * (see [isImportableKey]) and values of an unknown type are left out. Throws [BackupException] if the file is not valid.
+     */
+    fun decodePrefs(json: String): Map<String, Any> {
+        val o = try { JSONObject(json) } catch (e: JSONException) { throw BackupException("The settings in this backup are damaged.", e) }
+        val out = LinkedHashMap<String, Any>()
+        for (key in o.keys()) {
+            if (!isImportableKey(key)) continue
+            val item = o.optJSONObject(key) ?: continue
+            val value: Any = try {
+                when (item.getString("t")) {
+                    "s" -> item.getString("v")
+                    "b" -> item.getBoolean("v")
+                    "i" -> item.getInt("v")
+                    "l" -> item.getLong("v")
+                    "f" -> item.getDouble("v").toFloat()
+                    "ss" -> item.getJSONArray("v").let { a: JSONArray -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                    else -> continue
+                }
+            } catch (e: JSONException) {
+                throw BackupException("The settings in this backup are damaged.", e)
+            }
+            out[key] = value
+        }
+        return out
+    }
+
+    /**
+     * What a zip entry is, or null for one to ignore (a folder, or something this app does not use). Throws [BackupException]
+     * for a name that tries to leave the folder it is unpacked into (".." or a leading or backslash path separator).
+     */
+    fun classifyEntry(name: String): Slot? {
+        if (name.contains("..") || name.startsWith("/") || name.startsWith("\\") || name.contains('\\')) {
+            throw BackupException("This backup contains an unsafe file name and was not opened.")
+        }
+        return when {
+            name == MANIFEST_ENTRY -> Slot(Kind.MANIFEST)
+            name == DB_ENTRY -> Slot(Kind.DATABASE)
+            name == PREFS_ENTRY -> Slot(Kind.PREFS)
+            name.startsWith("$PHOTO_DIR/") -> name.removePrefix("$PHOTO_DIR/").takeIf { it.isNotEmpty() && '/' !in it }?.let { Slot(Kind.PHOTO, it) }
+            else -> null
+        }
+    }
+
+    // ---- reading a backup ------------------------------------------------------------------------------------------
+
+    /**
+     * Unpacks the backup at [uri] into a new temporary folder, checks it and counts what it holds. Nothing in the app changes.
+     * Call [discard] with the result if it is not applied.
+     */
+    suspend fun inspect(context: Context, uri: Uri): Preview = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        app.cacheDir.listFiles { f -> f.name.startsWith("import-") }?.forEach { it.deleteRecursively() }
+        val dir = File(app.cacheDir, "import-${System.currentTimeMillis()}").also { it.mkdirs() }
+        try {
+            unpack(app, uri, dir)
+            val manifestFile = File(dir, MANIFEST_ENTRY)
+            val dbFile = File(dir, DB_ENTRY)
+            if (!manifestFile.isFile || !dbFile.isFile) throw BackupException(NOT_A_BACKUP)
+            val manifest = parseManifest(manifestFile.readText())
+            val prefs = File(dir, PREFS_ENTRY).takeIf { it.isFile }?.let { decodePrefs(it.readText()) } ?: emptyMap()
+            val counts = readCounts(dbFile)
+            Preview(dir, manifest, prefs, counts[0], counts[1], counts[2], File(dir, PHOTO_DIR).list()?.size ?: 0)
+        } catch (e: Throwable) {
+            dir.deleteRecursively()
+            throw if (e is BackupException) e else BackupException("Could not read this backup file.", e)
+        }
+    }
+
+    /** Removes the temporary folder of a preview that will not be applied. */
+    fun discard(preview: Preview) {
+        runCatching { preview.dir.deleteRecursively() }
+    }
+
+    private fun unpack(context: Context, uri: Uri, dir: File) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw BackupException("Could not open that file.")
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val slot = classifyEntry(entry.name)
+                if (entry.isDirectory || slot == null) continue
+                val target = when (slot.kind) {
+                    Kind.MANIFEST -> File(dir, MANIFEST_ENTRY)
+                    Kind.DATABASE -> File(dir, DB_ENTRY)
+                    Kind.PREFS -> File(dir, PREFS_ENTRY)
+                    Kind.PHOTO -> File(File(dir, PHOTO_DIR).also { it.mkdirs() }, slot.name)
+                }
+                target.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = zip.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_ENTRY_BYTES) throw BackupException("This backup is too large to import.")
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Opens the unpacked database read-only, checks it looks like this app's and returns the number of entries, accounts and categories. */
+    private fun readCounts(dbFile: File): IntArray {
+        val db = try {
+            SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+        } catch (e: Exception) {
+            throw BackupException("The database in this backup could not be opened.", e)
+        }
+        db.use {
+            val version = db.version
+            if (version > DB_VERSION) throw BackupException(NEWER)
+            if (version < 1) throw BackupException("The database in this backup is not valid.")
+            fun tableExists(name: String) =
+                db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(name)).use { it.moveToFirst() }
+            fun count(table: String) =
+                if (!tableExists(table)) 0 else db.rawQuery("SELECT COUNT(*) FROM $table", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (!tableExists("expenses")) throw BackupException("The database in this backup is not valid.")
+            return intArrayOf(count("expenses"), count("accounts"), count("custom_categories"))
+        }
+    }
+
+    // ---- taking it over --------------------------------------------------------------------------------------------
+
+    /**
+     * Replaces this app's data with the backup in [preview] and restarts the app, so every part reloads and Room migrates the
+     * database to the current version. Does not return normally: the process ends. Throws [BackupException] when it fails
+     * before touching the current data. It switches to the IO dispatcher itself.
+     */
+    suspend fun apply(context: Context, preview: Preview) {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            val source = File(preview.dir, DB_ENTRY)
+            if (!source.isFile) throw BackupException("The backup is no longer available. Choose the file again.")
+            val dbFile = app.getDatabasePath(DB_NAME)
+            val dbDir = dbFile.parentFile ?: throw BackupException("This phone's database folder could not be found.")
+            val companions = listOf("-wal", "-shm", "-journal")
+            val staged = File(dbDir, "$DB_NAME.import")
+            val safety = File(app.filesDir, "before-import")
+            try {
+                dbDir.mkdirs()
+                // 1. Everything that can fail while the current data is still in use: stage the new database next to the
+                //    old one, and keep a copy of the old one (after folding its write-ahead log in).
+                source.copyTo(staged, overwrite = true)
+                runCatching { AppDatabase.get(app).openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() } }
+                safety.deleteRecursively()
+                safety.mkdirs()
+                for (suffix in listOf("") + companions) {
+                    val f = File(dbDir, DB_NAME + suffix)
+                    if (f.isFile) f.copyTo(File(safety, f.name), overwrite = true)
+                }
+            } catch (e: Exception) {
+                staged.delete()
+                throw BackupException("Could not prepare the import. Nothing was changed: ${e.message ?: "unknown error"}.", e)
+            }
+
+            // 2. Settings and photos, while the app is still running normally: once the database is closed, a screen still
+            //    reading it may end the process at any moment. The current settings are kept to put back if the swap fails.
+            val sp = app.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
+            val oldPrefs = sp.all.filterValues { it != null }.mapValues { it.value!! }
+            writePrefs(app, preview.prefs)
+            runCatching { copyPhotos(app, File(preview.dir, PHOTO_DIR)) }
+
+            // 3. Point of no return: close Room and swap the files. If the swap fails, put the old database and settings back.
+            AppDatabase.closeForRestore()
+            try {
+                for (suffix in listOf("") + companions) File(dbDir, DB_NAME + suffix).delete()
+                if (!staged.renameTo(dbFile)) { staged.copyTo(dbFile, overwrite = true); staged.delete() }
+            } catch (e: Exception) {
+                staged.delete()
+                runCatching {
+                    safety.listFiles()?.forEach { it.copyTo(File(dbDir, it.name), overwrite = true) }
+                }
+                runCatching { restorePrefs(sp, oldPrefs) }
+                restart(app)
+                throw BackupException("Could not replace the database; your earlier data was put back.", e)
+            }
+            runCatching { preview.dir.deleteRecursively() }
+            restart(app)
+        }
+    }
+
+    private fun writePrefs(context: Context, prefs: Map<String, Any>) {
+        val sp = context.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
+        val edit = sp.edit()
+        // Everything of this install's own stays (pairing code, update and sync state); the rest is replaced by the backup.
+        sp.all.keys.filter { isImportableKey(it) && it !in prefs }.forEach { edit.remove(it) }
+        for ((key, value) in prefs) {
+            when (value) {
+                is String -> edit.putString(key, value)
+                is Boolean -> edit.putBoolean(key, value)
+                is Int -> edit.putInt(key, value)
+                is Long -> edit.putLong(key, value)
+                is Float -> edit.putFloat(key, value)
+                is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        edit.putBoolean("sampleLoaded", false)
+        edit.commit()
+    }
+
+    /** Puts back exactly the settings that were there before the import. */
+    private fun restorePrefs(sp: android.content.SharedPreferences, old: Map<String, Any>) {
+        val edit = sp.edit().clear()
+        for ((key, value) in old) {
+            when (value) {
+                is String -> edit.putString(key, value)
+                is Boolean -> edit.putBoolean(key, value)
+                is Int -> edit.putInt(key, value)
+                is Long -> edit.putLong(key, value)
+                is Float -> edit.putFloat(key, value)
+                is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        edit.commit()
+    }
+
+    private fun copyPhotos(context: Context, from: File) {
+        val to = File(context.filesDir, PHOTO_DIR)
+        to.listFiles()?.forEach { it.delete() }
+        val files = from.listFiles() ?: return
+        to.mkdirs()
+        files.filter { it.isFile }.forEach { it.copyTo(File(to, it.name), overwrite = true) }
+    }
+
+    /**
+     * Ends this process and opens the app again in a fresh one, so every singleton (the assistant's provider keeps its own
+     * database handle) and Room start from the new files. [RestartActivity] runs in a process of its own: it waits for this
+     * one to be gone, then opens [MainActivity]. Opening MainActivity directly from here would start it in this process.
+     */
+    private fun restart(context: Context) {
+        try {
+            context.startActivity(
+                Intent(context, RestartActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    .putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid())
+            )
+        } catch (_: Exception) {
+            // The user can open the app again by hand; the process still has to end so it does not keep the old database.
+        }
+        Runtime.getRuntime().exit(0)
+    }
+}

@@ -469,7 +469,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Set once the files are being replaced: nothing may open the database again until the process restarts. */
+        @Volatile private var restoring = false
+
+        /**
+         * Closes the database and forgets it, so its files can be replaced (Import from old version); the app restarts straight
+         * after. From here on [get] refuses, so a bank message or a sync arriving meanwhile cannot open a half-swapped file.
+         */
+        fun closeForRestore() = synchronized(this) {
+            restoring = true
+            instance?.close()
+            instance = null
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
+            check(!restoring) { "The database is being replaced by an import" }
             instance ?: run {
                 val app = context.applicationContext
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")

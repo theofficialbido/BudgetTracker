@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.24
+
+### Added
+- **Import from old version.** Settings, Data and privacy, Import from old version reads the backup file made by the earlier private build (Settings, Back up for the new app) and takes over its entries, accounts, categories, plans, items in To review, settings and account photos. It shows what the file holds before anything changes, keeps a copy of the current data in the app's private storage, and restarts the app when done. The BaseCamp pairing code is not part of the backup and is entered again.
+
 ## 1.23
 
 ### Added
