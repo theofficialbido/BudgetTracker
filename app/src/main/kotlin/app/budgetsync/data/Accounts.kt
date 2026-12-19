@@ -73,7 +73,7 @@ object Accounts {
     /** Where new entries go the first time: income arrives in the main account, spending is cash if there is a Cash account. */
     fun firstDefault(income: Boolean): String = if (income) HUB else cash ?: HUB
 
-    /** The category set for [account] in Settings, used for a place never seen before; null when none is set. */
+    /** The category set for [account] in Settings, which its spending starts on; null when none is set. */
     fun defaultCategory(account: String?): String? =
         account?.trim()?.let { a -> rows.firstOrNull { it.name.equals(a, ignoreCase = true) } }?.defaultCategory?.ifBlank { null }
 

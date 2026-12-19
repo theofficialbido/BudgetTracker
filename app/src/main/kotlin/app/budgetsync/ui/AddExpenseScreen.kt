@@ -89,7 +89,6 @@ fun AddExpenseScreen(
     // most recently used categories first; ones never used keep their own order after them
     val ordered = remember(categories, allEntries) { categoriesByRecentUse(categories, allEntries) }
     var amount by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(ordered.firstOrNull() ?: "Other") }
     var description by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var picking by remember { mutableStateOf(false) }
@@ -97,6 +96,17 @@ fun AddExpenseScreen(
     // each kind starts on the account it used last time (Cash for spending, the main account for income the first time)
     var expenseAccount by remember { mutableStateOf(vm.lastAccount(income = false)) }
     var incomeAccount by remember { mutableStateOf(vm.lastAccount(income = true)) }
+    // Spending starts on the category set for its account in Settings, else the one used most recently. Choosing another
+    // account switches to that account's category until a category is picked by hand (or from a usual one).
+    val accountRows = LocalAccounts.current
+    var category by remember {
+        mutableStateOf(accountCategoryIn(accountRows, expenseAccount, categories) ?: ordered.firstOrNull() ?: "Other")
+    }
+    var categoryPicked by remember { mutableStateOf(false) }
+    fun chooseExpenseAccount(account: String) {
+        expenseAccount = account
+        if (!categoryPicked) accountCategoryIn(accountRows, account, categories)?.let { category = it }
+    }
     val hub = hubAccount()
     val names = accountNames()
     val cash = cashAccount()
@@ -146,7 +156,7 @@ fun AddExpenseScreen(
                                     onClick = {
                                         amount = java.math.BigDecimal.valueOf(t.amount).stripTrailingZeros().toPlainString()
                                         description = t.description
-                                        if (!income) category = t.category
+                                        if (!income) { category = t.category; categoryPicked = true }
                                         t.account?.let { if (income) incomeAccount = it else expenseAccount = it }
                                     },
                                     label = { Text(t.displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -161,9 +171,9 @@ fun AddExpenseScreen(
                 when (kind) {
                     AddKind.EXPENSE -> {
                         FieldLabel("Category")
-                        CategoryChips(ordered, category, { category = it }, onNew = { addingCategory = true })
+                        CategoryChips(ordered, category, { category = it; categoryPicked = true }, onNew = { addingCategory = true })
                         FieldLabel("Paid from")
-                        AccountChips(expenseAccount, { expenseAccount = it })
+                        AccountChips(expenseAccount, { chooseExpenseAccount(it) })
                     }
                     AddKind.INCOME -> {
                         FieldLabel("Received in")
@@ -210,7 +220,7 @@ fun AddExpenseScreen(
 
     if (addingCategory) {
         AddCategoryDialog(
-            onAdd = { name, planned, emoji -> vm.addCategory(name, planned, emoji).also { error -> if (error == null) category = name.trim() } },
+            onAdd = { name, planned, emoji -> vm.addCategory(name, planned, emoji).also { error -> if (error == null) { category = name.trim(); categoryPicked = true } } },
             onDismiss = { addingCategory = false },
         )
     }

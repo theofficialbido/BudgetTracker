@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +102,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -115,6 +129,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.budgetsync.MainViewModel
 import app.budgetsync.data.AccountSetting
 import app.budgetsync.data.Accounts
+import app.budgetsync.data.CategoryOrder
 import app.budgetsync.data.AlertRules
 import app.budgetsync.data.BackupException
 import app.budgetsync.data.BackupImport
@@ -983,8 +998,9 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
 // ---- accounts ---------------------------------------------------------------------------------------------------
 
 /**
- * The user's accounts: each one's look (tap the badge), name, opening balance and whether it is the main account; Edit opens
- * everything else (name, opening balance, main account, default category, order, remove). Add account is at the bottom.
+ * The user's accounts: each one's look (tap the badge), name, opening balance, usual category and whether it is the main
+ * account (tap the star to make it so); drag the handle to change their order. Edit opens everything else (name, opening
+ * balance, main account, usual category, order, remove). Add account is at the bottom.
  */
 @Composable
 private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
@@ -992,10 +1008,79 @@ private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
     var editing by remember { mutableStateOf<String?>(null) }
     var editingLook by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val hub = Accounts.hubOf(settings)
+
+    // Drag to reorder. The rows stay where they are while one is held (moving them would drop the drag): the held row
+    // follows the finger, the rows it passes slide out of its way, and the new order is saved on release and shown
+    // ([dropped]) until the saved list comes back, so nothing jumps back for a moment.
+    val haptics = LocalHapticFeedback.current
+    var dropped by remember { mutableStateOf<List<String>?>(null) }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var target by remember { mutableIntStateOf(0) }
+    val heights = remember { HashMap<String, Int>() }
+    val names = settings.map { it.name }
+    LaunchedEffect(names) { dropped = null }
+    val shown = (dropped ?: names).mapNotNull { n -> settings.firstOrNull { it.name == n } }
+    val shownNames = shown.map { it.name }
+    val from = dragging?.let { shownNames.indexOf(it) } ?: -1
+    val heldHeight = dragging?.let { heights[it] } ?: 0
+
+    /** Where the held row would land: past each neighbour once it has moved over half of it. */
+    fun landing(offset: Float): Int {
+        var to = from
+        var passed = 0f
+        if (offset > 0) {
+            while (to + 1 < shownNames.size) {
+                val h = heights[shownNames[to + 1]] ?: break
+                if (offset > passed + h / 2f) { passed += h; to++ } else break
+            }
+        } else {
+            while (to - 1 >= 0) {
+                val h = heights[shownNames[to - 1]] ?: break
+                if (-offset > passed + h / 2f) { passed += h; to-- } else break
+            }
+        }
+        return to
+    }
+    fun startDrag(name: String) {
+        dragging = name; dragOffset = 0f
+        target = (dropped ?: settings.map { it.name }).indexOf(name)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    fun dragBy(dy: Float) {
+        if (dragging == null) return
+        dragOffset += dy
+        val to = landing(dragOffset)
+        if (to != target) { target = to; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    }
+    fun endDrag() {
+        val name = dragging ?: return
+        val list = shownNames
+        val start = list.indexOf(name)
+        dragging = null; dragOffset = 0f
+        if (start >= 0 && target != start) {
+            val final = CategoryOrder.move(list, start, target)
+            dropped = final; vm.setAccountOrder(final)
+        }
+    }
+    /** How far a row that is not held moves to make room for the held one. */
+    fun shiftOf(index: Int): Float = when {
+        from < 0 -> 0f
+        target > from && index in (from + 1)..target -> -heldHeight.toFloat()
+        target < from && index in target until from -> heldHeight.toFloat()
+        else -> 0f
+    }
+    // The drag handlers live as long as their row; these always reach this composition's functions and values.
+    val onDragStart by rememberUpdatedState<(String) -> Unit> { startDrag(it) }
+    val onDragBy by rememberUpdatedState<(Float) -> Unit> { dragBy(it) }
+    val onDragEnd by rememberUpdatedState<() -> Unit> { endDrag() }
+
     Column(Modifier.padding(vertical = Spacing.xs)) {
         Row(Modifier.padding(start = Spacing.md, end = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Add your bank accounts, cards and wallets. Mark the one your income arrives in as the main account.",
+                "Add your bank accounts, cards and wallets. Tap the star on the one your income arrives in to make it the " +
+                    "main account, and drag the handle to change the order.",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             InfoButton(
@@ -1003,13 +1088,31 @@ private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
                 "Each balance is its opening balance plus every entry from its opening day on. Left to spend is all of them " +
                     "added up. The main account is where income is offered first, and money sent from it to another of your " +
                     "accounts is recognised as a transfer. An account named Cash receives cash (ATM) withdrawals. Tap an icon " +
-                    "to change its look.",
+                    "to change its look. Under Edit you can give an account a usual category: spending paid from it then " +
+                    "starts in that category.",
             )
         }
-        settings.forEach { s ->
+        shown.forEachIndexed { index, s -> key(s.name) {
+            val isHub = s.name == hub
+            val held = s.name == dragging
+            val actions = buildList {
+                if (index > 0) add(CustomAccessibilityAction("Move up") { vm.moveAccount(s.name, -1); true })
+                if (index < shown.size - 1) add(CustomAccessibilityAction("Move down") { vm.moveAccount(s.name, 1); true })
+            }
+            Column(
+                Modifier
+                    .onSizeChanged { heights[s.name] = it.height }
+                    .zIndex(if (held) 1f else 0f)
+                    .graphicsLayer { translationY = if (held) dragOffset else shiftOf(index) }
+                    .background(if (held) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent),
+            ) {
             RowDivider()
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                Modifier
+                    .fillMaxWidth()
+                    .semantics { customActions = actions }
+                    .heightIn(min = 64.dp)
+                    .padding(start = Spacing.md, top = Spacing.xs, bottom = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AccountBadge(
@@ -1018,21 +1121,44 @@ private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
                         .clip(CircleShape)
                         .clickable(onClickLabel = "Change ${s.name} icon and colour", role = Role.Button) { editingLook = s.name },
                 )
-                Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
-                    Text(s.name, style = MaterialTheme.typography.bodyLarge)
+                Column(Modifier.weight(1f).padding(start = Spacing.md, end = Spacing.xs)) {
+                    Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val day = runCatching { LocalDate.parse(s.openingDay) }.getOrNull()
                     Text(
                         listOfNotNull(
-                            "Main account".takeIf { s.name == Accounts.hubOf(settings) },
+                            "Main account".takeIf { isHub },
                             "${moneyPrecise(s.openingBalance)} EGP from ${day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: s.openingDay}",
-                            s.defaultCategory.ifBlank { null }?.let { "new places: $it" },
+                            s.defaultCategory.ifBlank { null }?.let { "usually $it" },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = { if (!isHub) vm.setHubAccount(s.name) }) {
+                    Icon(
+                        if (isHub) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        if (isHub) "${s.name} is the main account" else "Make ${s.name} the main account",
+                        tint = if (isHub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 TextButton(onClick = { editing = s.name }) { Text("Edit") }
+                Icon(
+                    Icons.Rounded.DragHandle, "Reorder ${s.name}: drag, or use the actions menu",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .padding(Spacing.md)
+                        .pointerInput(s.name) {
+                            detectDragGestures(
+                                onDragStart = { onDragStart(s.name) },
+                                onDrag = { change, amount -> change.consume(); onDragBy(amount.y) },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragEnd() },
+                            )
+                        },
+                )
             }
-        }
+            }
+        } }
         RowDivider()
         NavRow(Icons.Rounded.Add, "Add account", "A bank account, card, wallet or cash", chevron = false, onClick = { adding = true })
     }
@@ -1074,7 +1200,7 @@ private fun AccountNameDialog(title: String, initial: String, onSave: (String) -
     )
 }
 
-/** Everything about one account: name, opening balance, main account, default category for new places, order, remove. */
+/** Everything about one account: name, opening balance, main account, usual category, order, remove. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountEditSheet(
@@ -1099,9 +1225,10 @@ private fun AccountEditSheet(
                 Icons.Rounded.Star, "Main account", if (isHub) "Income is offered here first" else "Off", isHub, inset = false,
             ) { on -> if (on) vm.setHubAccount(s.name) }
         }
-        FieldLabel("Category for new places paid from ${s.name}")
+        FieldLabel("Usual category for ${s.name}")
         Text(
-            "Used in To review for a place never seen before. Places you have categorised keep their category.",
+            "Spending paid from ${s.name} starts in this category, in To review and when you add an expense. You can still " +
+                "change each one. With None, a place you have categorised before keeps its category.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

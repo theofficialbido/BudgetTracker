@@ -593,7 +593,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The category new places paid from [name] start on in To review; null for none. */
+    /** The category spending paid from [name] starts on, in To review and in Add expense; null for none. */
     fun setAccountCategory(name: String, category: String?) {
         viewModelScope.launch { db.accountDao().setDefaultCategory(name, category?.trim().orEmpty()) }
     }
@@ -606,6 +606,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (from < 0) return@launch
             val moved = CategoryOrder.move(list, from, from + delta)
             db.withTransaction { moved.forEachIndexed { i, n -> db.accountDao().setPosition(n, i) } }
+        }
+    }
+
+    /** Puts the accounts in the order of [names]; any account left out keeps its order after them. */
+    fun setAccountOrder(names: List<String>) {
+        viewModelScope.launch {
+            val list = db.accountDao().allNow().map { it.name }
+            val ordered = names.mapNotNull { n -> list.firstOrNull { it.equals(n, ignoreCase = true) } }.distinct()
+            val all = ordered + list.filter { it !in ordered }
+            db.withTransaction { all.forEachIndexed { i, n -> db.accountDao().setPosition(n, i) } }
         }
     }
 

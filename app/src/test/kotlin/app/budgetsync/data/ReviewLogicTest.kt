@@ -148,15 +148,18 @@ class ReviewLogicTest {
         assertEquals("Other", ReviewLogic.suggestCategory("", known, cats))
     }
 
-    @Test fun unknownMerchantStartsOnTheAccountsDefaultCategory() {
+    @Test fun paymentsStartOnTheAccountsDefaultCategory() {
         val cats = listOf("Groceries", "Dining out", "Transport", "Other")
         assertEquals("Dining out", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, "Dining out"))
         assertEquals("matched whatever the case", "Transport", ReviewLogic.suggestCategory("", emptyMap(), cats, "transport"))
         assertEquals("no default category", "Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, null))
         assertEquals("Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), cats, ""))
-        // a merchant seen before keeps its own category
+        // the account's category comes before a merchant seen before; with none set, the merchant keeps its own
         val known = ReviewLogic.merchantCategories(listOf(e("Groceries", "SAMPLE MARKET", 1)))
-        assertEquals("Groceries", ReviewLogic.suggestCategory("SAMPLE MARKET", known, cats, "Dining out"))
+        assertEquals("Dining out", ReviewLogic.suggestCategory("SAMPLE MARKET", known, cats, "Dining out"))
+        assertEquals("Groceries", ReviewLogic.suggestCategory("SAMPLE MARKET", known, cats, null))
+        // a default category that no longer exists leaves the merchant's own
+        assertEquals("Groceries", ReviewLogic.suggestCategory("SAMPLE MARKET", known, listOf("Groceries", "Other"), "Transport"))
         // a default category that does not exist (any more) falls back to Other
         assertEquals("Other", ReviewLogic.suggestCategory("NEW PLACE", emptyMap(), listOf("Groceries", "Other"), "Transport"))
     }

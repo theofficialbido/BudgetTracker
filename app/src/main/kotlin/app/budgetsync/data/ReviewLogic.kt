@@ -114,15 +114,16 @@ object ReviewLogic {
     private const val MIN_PREFIX = 5
 
     /**
-     * The category to start a spending item on: what was used last for this merchant if it still exists; else the usual
-     * [accountCategory] (the default category of the account it was paid from, set in Settings) if it exists; else Other.
-     * Banks cut names short in different places ("Sample Ca" and "PAYMOB-*Sample Cafe Mall"), so when no name matches
-     * exactly, a known name that one of them starts with counts too, the longest first.
+     * The category to start a spending item on: the [accountCategory] (the category set in Settings for the account it was
+     * paid from, so every payment from that account starts there) if it exists; else what was used last for this merchant
+     * if it still exists; else Other. Banks cut names short in different places ("Sample Ca" and "PAYMOB-*Sample Cafe
+     * Mall"), so when no name matches exactly, a known name that one of them starts with counts too, the longest first.
      */
     fun suggestCategory(merchant: String, known: Map<String, String>, categories: List<String>, accountCategory: String? = null): String {
-        val usual = accountCategory?.takeIf { it.isNotBlank() }
-        val fallback = usual?.let { u -> categories.firstOrNull { it.equals(u, ignoreCase = true) } }
-            ?: categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
+        accountCategory?.takeIf { it.isNotBlank() }
+            ?.let { u -> categories.firstOrNull { it.equals(u, ignoreCase = true) } }
+            ?.let { return it }
+        val fallback = categories.firstOrNull { it == Calc.OTHER } ?: categories.firstOrNull() ?: Calc.OTHER
         val key = MerchantName.key(merchant)
         if (key.isBlank()) return fallback
         val hit = known[key]

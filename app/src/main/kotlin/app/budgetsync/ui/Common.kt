@@ -217,6 +217,13 @@ fun hubAccount(): String = Accounts.hubOf(LocalAccounts.current)
 @Composable
 fun cashAccount(): String? = LocalAccounts.current.firstOrNull { Accounts.isCash(it.name) }?.name
 
+/** The category set for [account] in Settings as one of [categories], or null when it has none (or it no longer exists). */
+fun accountCategoryIn(rows: List<app.budgetsync.data.AccountSetting>, account: String?, categories: List<String>): String? {
+    val set = account?.let { a -> rows.firstOrNull { it.name.equals(a, ignoreCase = true) } }?.defaultCategory?.ifBlank { null }
+        ?: return null
+    return categories.firstOrNull { it.equals(set, ignoreCase = true) }
+}
+
 /** One icon the user can pick for an account: its stored id, the Material Symbols Rounded glyph, and a spoken name. */
 data class AccountIconChoice(val id: String, val icon: ImageVector, val label: String)
 

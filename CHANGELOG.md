@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26
+
+### Added
+- **Main account and order right in the list.** Settings, Accounts shows a star on each account: tap it to make that account the main account. Drag the handle on the right to change the order (screen readers get Move up and Move down actions). Edit still has both.
+
+### Changed
+- **An account's usual category now applies to all its spending.** Set it under Settings, Accounts, Edit (for example Breakfast for Telda). Every payment from that account starts in that category, in To review and in Add expense, even at a place you have categorised before. You can still change each one. Accounts without one work as before.
+
 ## 1.25
 
 ### Fixed

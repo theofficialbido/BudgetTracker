@@ -3,7 +3,7 @@
 A private, on-device budget tracker for Android that reads your bank messages, so logging spending takes a tap instead of a spreadsheet.
 
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-1.25-blue)
+![Version](https://img.shields.io/badge/version-1.26-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
 ![Data](https://img.shields.io/badge/data-stays%20on%20device-2E7D32)
 
@@ -16,7 +16,7 @@ When you allow it, BudgetSync reads the SMS your bank sends and the payment noti
 ## Key features
 
 - **Know what you can spend today.** Left to spend is the sum of your account balances, and BudgetSync spreads it over the days left in the month as a safe daily amount, with a forecast that warns you before a category goes over plan.
-- **Your accounts, your way.** Start with "Main account" and "Cash", then rename, add, reorder or remove accounts. Mark any one as the main account, give each a default category, an icon, a colour, an emoji, a photo or its bank app's icon.
+- **Your accounts, your way.** Start with "Main account" and "Cash", then rename, add, reorder or remove accounts. Tap the star to make any one the main account, drag to reorder, give each a usual category that its spending starts in, an icon, a colour, an emoji, a photo or its bank app's icon.
 - **Bank messages become entries.** Spending, incoming transfers, salary and refunds from the senders you choose wait in To review with the merchant cleaned up and a category suggested from your history.
 - **Card numbers map to accounts.** The last digits in a message ("card ending 1234") can be linked to an account once, in Settings or when you first confirm a message, and every later message from that card lands in the right place.
 - **Transfers stay out of your totals.** Money moved between your own accounts, including cash withdrawals and the two halves of a transfer seen in two different messages, is recorded once as a transfer.
@@ -56,7 +56,7 @@ BudgetSync needs **Android 8.0 (API 26) or later**.
 ## Getting started
 
 1. Open BudgetSync. It starts with two accounts, "Main account" and "Cash", and a default set of categories.
-2. Go to **Settings, Accounts** to rename your accounts or add more (for example one per bank card), choose the main account, and set a default category for each if you like.
+2. Go to **Settings, Accounts** to rename your accounts or add more (for example one per bank card), star the main account, drag them into your order, and set a usual category for each if you like (for example Breakfast for a card you only use for breakfast).
 3. Tap an account on Home to set its **opening balance** and the day it applies from. Left to spend becomes accurate from that point.
 4. To read bank messages, open **Settings, Bank SMS and Telda**, allow SMS access, tick the senders that are your banks and pick the account each one belongs to.
 5. If your bank or wallet sends app notifications instead, switch on reading them in the same section and allow Notification access when Android asks.
