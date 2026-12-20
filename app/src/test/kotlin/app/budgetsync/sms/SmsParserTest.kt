@@ -412,4 +412,45 @@ class SmsParserTest {
         assertEquals("1111", SmsParser.findCardRef("EGP 200 sent from card **1111 to ****9876"))
         assertEquals("1234", SmsParser.parse("Purchase of EGP 40 at Sample Fuel with card ending 1234")!!.cardRef)
     }
+
+    // ---- Telda transfers that name no amount --------------------------------------------------------------------
+
+    private fun telda(body: String) = SmsParser.analyze(body, includeIncoming = true, fromMoneyApp = true)
+
+    @Test fun teldaTransferWithoutAmountIsKeptWithAmountZero() {
+        val v = telda("Transfer successful\nYour transfer to Sample Name was sent successfully")
+        assertEquals(SmsParser.Reason.NEEDS_AMOUNT, v.reason)
+        assertEquals(0.0, v.parsed!!.amount, 0.0)
+        assertEquals("Sample Name", v.parsed!!.merchant)
+        assertTrue(v.parsed!!.sent)
+        assertFalse(v.parsed!!.incoming)
+
+        val handle = telda("You sent money to @samplename")
+        assertEquals(SmsParser.Reason.NEEDS_AMOUNT, handle.reason)
+        assertEquals("samplename", handle.parsed!!.merchant)
+    }
+
+    @Test fun teldaTransferToOwnAccountNamesIt() {
+        val v = telda("Your transfer to your Savings account was successful")
+        assertEquals(SmsParser.Reason.NEEDS_AMOUNT, v.reason)
+        assertEquals("Savings", v.parsed!!.merchant)
+    }
+
+    @Test fun sameTextAsBankSmsStillHasNoAmount() {
+        val v = SmsParser.analyze("Transfer successful\nYour transfer to Sample Name was sent successfully", includeIncoming = true)
+        assertNull(v.parsed)
+        assertEquals(SmsParser.Reason.NO_AMOUNT, v.reason)
+    }
+
+    @Test fun teldaPotMoveFailedAndIncomingWithoutAmountStayIgnored() {
+        assertEquals(SmsParser.Reason.NOT_MONEY, telda("Your transfer from Main Account to Savings space was successful").reason)
+        assertEquals(SmsParser.Reason.FAILED, telda("Your transfer to Sample Name failed").reason)
+        assertNull(telda("Sample Name sent you money").parsed)
+    }
+
+    @Test fun teldaNotificationWithAnAmountIsUnchanged() {
+        val v = telda("You sent EGP 200 to Sample Name")
+        assertEquals(SmsParser.Reason.SPENDING, v.reason)
+        assertEquals(200.0, v.parsed!!.amount, 0.0)
+    }
 }

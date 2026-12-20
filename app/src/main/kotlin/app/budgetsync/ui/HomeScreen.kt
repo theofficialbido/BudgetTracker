@@ -171,9 +171,9 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalTabBarPadding.current)) },
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Column(Modifier.padding(bottom = LocalTabBarPadding.current), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 AnimatedVisibility(fabOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         ExtendedFloatingActionButton(
@@ -206,7 +206,7 @@ fun HomeScreen(
             LazyColumn(
                 state = listState,
                 // Room under the last item for the floating button, so it never covers a button or an amount.
-                contentPadding = PaddingValues(bottom = Spacing.fabClearance),
+                contentPadding = PaddingValues(bottom = Spacing.fabClearance + LocalTabBarPadding.current),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
@@ -686,7 +686,7 @@ fun EntryRow(e: Entry, modifier: Modifier = Modifier, onClick: () -> Unit) {
                 )
                 Row(Modifier.padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     if (e.isTransfer) {
-                        TransferLabel(e.account, e.toAccount)
+                        TransferLabel(e.account, e.toAccount, person = e.place)
                     } else {
                         CategoryTag(e.category, Modifier.weight(1f, fill = false))
                         e.account?.let {

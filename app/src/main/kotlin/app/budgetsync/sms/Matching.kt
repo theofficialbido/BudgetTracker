@@ -52,7 +52,7 @@ object ReversalMatch {
 
         pending
             .filter {
-                it.status == PendingSms.PENDING && !it.incoming && !it.isReversal && !it.isMissing && cents(it.amount) == target &&
+                it.status == PendingSms.PENDING && !it.incoming && !it.isReversal && !it.isMissing && !it.needsAmount && cents(it.amount) == target &&
                     it.receivedAt >= since && it.receivedAt <= at + PendingSms.SAME_MESSAGE_WINDOW_MS
             }
             .sortedWith(
@@ -105,6 +105,7 @@ object TransferPairing {
     fun reachesSpoke(p: PendingSms) = p.kind == PendingSms.KIND_NORMAL && p.incoming && spoke(p.account) != null
 
     fun find(item: PendingSms, pending: List<PendingSms>, expenses: List<Expense>, zone: ZoneId = ZoneId.systemDefault()): Match {
+        if (item.needsAmount) return Match.None
         val outgoing = leavesHub(item)
         if (!outgoing && !reachesSpoke(item)) return Match.None
         val target = cents(item.amount)
@@ -113,7 +114,7 @@ object TransferPairing {
 
         pending
             .filter {
-                it.key != item.key && it.status == PendingSms.PENDING && cents(it.amount) == target &&
+                it.key != item.key && it.status == PendingSms.PENDING && !it.needsAmount && cents(it.amount) == target &&
                     Math.abs(it.receivedAt - item.receivedAt) <= window && (if (outgoing) reachesSpoke(it) else leavesHub(it))
             }
             .minByOrNull { Math.abs(it.receivedAt - item.receivedAt) }

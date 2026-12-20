@@ -37,15 +37,31 @@ data class ReviewConfirm(
 object ReviewLogic {
     const val DUPLICATE_WINDOW_MS = 2 * 60 * 1000L
 
-    fun initialDraft(p: PendingSms, startAccount: String?, category: String): ReviewDraft = ReviewDraft(
-        mode = if (p.isTransfer) ReviewMode.TRANSFER else if (p.incoming) ReviewMode.INCOME else ReviewMode.EXPENSE,
-        amount = java.math.BigDecimal.valueOf(p.amount).stripTrailingZeros().toPlainString(),
-        description = startDescription(p),
-        category = category,
-        account = startAccount,
-        from = if (p.isTransfer) p.account ?: Accounts.HUB else null,
-        to = if (p.isTransfer) p.toAccount ?: Accounts.cash ?: Accounts.ALL.firstOrNull { it != (p.account ?: Accounts.HUB) } else null,
-    )
+    /**
+     * The starting values of a card. An item with no amount ([PendingSms.needsAmount]) starts with an empty amount field, so
+     * Confirm stays off until the user types one. If it names one of your own accounts as the recipient, it starts as a
+     * transfer from [startAccount] to that account.
+     */
+    fun initialDraft(p: PendingSms, startAccount: String?, category: String): ReviewDraft {
+        val own = ownRecipient(p, startAccount)
+        val transfer = p.isTransfer || own != null
+        return ReviewDraft(
+            mode = if (transfer) ReviewMode.TRANSFER else if (p.incoming) ReviewMode.INCOME else ReviewMode.EXPENSE,
+            amount = if (p.needsAmount) "" else java.math.BigDecimal.valueOf(p.amount).stripTrailingZeros().toPlainString(),
+            description = if (own != null) "" else startDescription(p),
+            category = category,
+            account = startAccount,
+            from = if (own != null) startAccount else if (p.isTransfer) p.account ?: Accounts.HUB else null,
+            to = if (own != null) own else if (p.isTransfer) p.toAccount ?: Accounts.cash ?: Accounts.ALL.firstOrNull { it != (p.account ?: Accounts.HUB) } else null,
+        )
+    }
+
+    /** For an item with no amount: the account of yours it was sent to, when the recipient is named like one (and is not [from] itself). */
+    fun ownRecipient(p: PendingSms, from: String?): String? {
+        if (!p.needsAmount || p.incoming || p.isTransfer) return null
+        val to = Accounts.normalize(p.merchant) ?: return null
+        return to.takeIf { !it.equals(from ?: p.account, ignoreCase = true) }
+    }
 
     /** The starting description (prefill only; the stored merchant stays raw). */
     fun startDescription(p: PendingSms): String {
@@ -69,9 +85,9 @@ object ReviewLogic {
     /**
      * Whether "Confirm all", a selection's Confirm or a swipe may save this item with the values it holds. Reversals and
      * transfer pairings have their own buttons, and a missing-expense card needs a decision (what was it, or only fix the
-     * balance), so none of them is ever saved in passing.
+     * balance), so none of them is ever saved in passing. An item with no amount yet needs one typed in first.
      */
-    fun quickConfirmable(p: PendingSms, savedIds: Set<String>): Boolean = !p.isReversal && !p.isMissing && !isPairing(p, savedIds)
+    fun quickConfirmable(p: PendingSms, savedIds: Set<String>): Boolean = !p.isReversal && !p.needsAmount && !p.isMissing && !isPairing(p, savedIds)
 
     fun toConfirm(p: PendingSms, d: ReviewDraft): ReviewConfirm? {
         val v = d.value ?: return null
@@ -83,7 +99,7 @@ object ReviewLogic {
     /** Keys of items that look like the same payment twice: same amount and cleaned merchant within two minutes. */
     fun duplicateKeys(pending: List<PendingSms>): Set<String> {
         val out = HashSet<String>()
-        pending.filter { !it.isReversal && MerchantName.clean(it.merchant).isNotBlank() }
+        pending.filter { !it.isReversal && !it.needsAmount && MerchantName.clean(it.merchant).isNotBlank() }
             .groupBy { Pair(Math.round(it.amount * 100), MerchantName.clean(it.merchant).lowercase()) }
             .values.forEach { group ->
                 val sorted = group.sortedBy { it.receivedAt }

@@ -16,6 +16,7 @@ import java.time.LocalDate
 /**
  * What happens to a bank SMS or Telda notification once it has been read, the same for both:
  * - spending and incoming money wait in To review, carrying the account they are about;
+ *   (a Telda transfer that names no amount waits with amount 0 and "Amount needed": the user types it in);
  * - the account is the one the message's card or account number is linked to in Settings, else the sender's account;
  * - a cash withdrawal from an account waits as a move from that account to Cash (when there is a Cash account);
  * - money sent from the main account and money arriving on another account with the same amount become one transfer
@@ -61,7 +62,7 @@ object MessageIntake {
         val fresh = dao.insertIfNew(item)
         val stored = if (fresh) item else dao.findSame(sender, hash, at)
         TrainingLog.record(context, source, logSender, text, at, hash, verdict, stored, channel)
-        if (fresh && !cashOut) pairTransfer(context, item)
+        if (fresh && !cashOut && !item.needsAmount) pairTransfer(context, item)
         if (fresh && parsed.balance != null) runCatching { checkBalance(context, account, parsed.balance, at) }
     }
 

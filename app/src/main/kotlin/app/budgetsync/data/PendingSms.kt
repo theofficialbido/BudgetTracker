@@ -50,6 +50,11 @@ data class PendingSms(
     val isReversal get() = kind == KIND_REVERSAL
     val isTransfer get() = kind == KIND_TRANSFER
     val isMissing get() = kind == KIND_MISSING
+    /**
+     * A money app said money went out but not how much: the amount is 0 until the user types it in To review. Computed, not a
+     * column (Room ignores a property with no backing field).
+     */
+    val needsAmount get() = amount <= 0.0 && !isReversal && !isMissing
 
     companion object {
         const val PENDING = "PENDING"

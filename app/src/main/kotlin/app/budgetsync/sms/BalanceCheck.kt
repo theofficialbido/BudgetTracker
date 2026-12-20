@@ -66,6 +66,8 @@ object BalanceCheck {
                     if (on(p.toAccount)) sum += p.amount
                 }
                 p.isMissing -> if (on(p.account)) sum -= p.amount
+                // no amount yet: it moves nothing until the user types one in
+                p.needsAmount -> {}
                 on(p.account) -> {
                     val twin = typedInTwin(p, account, expenses, used, zone)
                     if (twin != null) used += twin.id else sum += if (p.incoming) p.amount else -p.amount

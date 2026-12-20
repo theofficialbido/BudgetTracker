@@ -370,15 +370,18 @@ fun transferLabel(from: String?, to: String?): String = "${from ?: "?"} → ${to
 fun TransferLabel(
     from: String?, to: String?, modifier: Modifier = Modifier,
     color: Color = transferColor(), style: TextStyle = MaterialTheme.typography.labelMedium,
+    /** The person on the side that is not one of your accounts (money lent or paid back, see Debts). */
+    person: String = "",
 ) {
+    val outside = person.trim().ifBlank { "?" }
     Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = "Transfer from ${from ?: "unknown"} to ${to ?: "unknown"}" },
+        modifier.semantics(mergeDescendants = true) { contentDescription = "Transfer from ${from ?: outside} to ${to ?: outside}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (from != null) { AccountGlyph(from, 14.dp); Spacer(Modifier.width(3.dp)) }
-        Text("${from ?: "?"} → ", style = style, color = color, maxLines = 1)
+        Text("${from ?: outside} → ", style = style, color = color, maxLines = 1)
         if (to != null) { AccountGlyph(to, 14.dp); Spacer(Modifier.width(3.dp)) }
-        Text(to ?: "?", style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(to ?: outside, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

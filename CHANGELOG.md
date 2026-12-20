@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.27
+
+### Added
+- **Tab bar.** Home, History and Debts are now tabs on a floating bar at the bottom of the screen. The current tab is highlighted and shows its name.
+- **Debts.** A new tab for money between you and other people. Lend and Borrowed record a loan, through one of your accounts or not. Tap a person to see everything between you, record that they paid you back or that you paid them back (all of it or part), lend or borrow more, rename them or delete a row. Money through your accounts shows as a transfer to or from that person: it changes the balance but is never spending or income.
+- **Split with friends.** In Add expense, turn on Split with friends, add who shared it and who paid. Everyone shares equally unless you type someone's share. Only your share counts as spending. If you paid, the others' shares are added to what they owe you; if a friend paid, your share is added to what you owe them and your accounts don't change.
+- **Search and filters in History.** Search by shop, note or category, and filter by type (spending, income, transfers); under Filters, also by period, account and category. Results are grouped by day and open in the editor.
+- **Monthly summary.** History shows a summary of the chosen month: spent against planned, income, what was saved, the top three categories, anything over plan, the biggest expense and the change from the month before. Tap a month in the chart to see its summary.
+- **Telda transfers without an amount.** Telda's transfer notifications leave the amount out, so they used to be dropped. They now wait in To review as "Amount needed": type the amount and confirm. A transfer to one of your own accounts starts as a transfer to that account.
+
 ## 1.26
 
 ### Added

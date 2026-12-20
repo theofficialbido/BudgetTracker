@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.budgetsync.data.Entry
+import app.budgetsync.data.HistoryFilter
+import app.budgetsync.data.MonthReport
+import java.time.LocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +63,12 @@ private val Side = Modifier.padding(horizontal = Spacing.screen)
 private fun shortMonth(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH))
 private fun fullMonth(m: YearMonth) = m.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
 
-/** Past months at a glance: a bar for each month's spending, and the selected month compared with the one before. */
+/**
+ * Past months at a glance: a summary card and a bar for each month, and the selected month compared with the one before.
+ * Searching or choosing a filter swaps the monthly view for the matching entries, grouped by day; tap one to edit it.
+ */
 @Composable
-fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onBack: () -> Unit) {
+fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onBack: (() -> Unit)? = null) {
     val entries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
 
@@ -79,11 +87,18 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val rows = current.categories.filter { it.actual > 0 || previous.categories.firstOrNull { p -> p.name == it.name }?.actual.let { a -> a != null && a > 0 } }
         .sortedByDescending { it.actual }
     val prevName = shortMonth(selected.minusMonths(1))
+    val categoryNames by vm.categories.collectAsState()
+    var filter by remember { mutableStateOf(HistoryFilter()) }
+    var editing by remember { mutableStateOf<Entry?>(null) }
+    val results = remember(entries, filter, bounds) { if (filter.isActive) filter.apply(entries, LocalDate.now(), bounds) else emptyList() }
+    val totals = remember(results) { HistoryFilter.totals(results) }
+    val days = remember(results) { results.groupBy { it.date }.toList() }
+    val report = remember(entries, custom, selected, plans, bounds) { MonthReport.of(selected, entries, custom, plans, bounds) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
-            contentPadding = PaddingValues(bottom = Spacing.xxl),
+            contentPadding = PaddingValues(bottom = Spacing.xxl + LocalTabBarPadding.current),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             item(key = "summary") {
@@ -118,6 +133,34 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                     }
                 }
             }
+
+            item(key = "filters") {
+                HistoryFilterBar(filter, categoryNames, { filter = it }, Side)
+            }
+
+            if (filter.isActive) {
+                item(key = "result-head") {
+                    Text(
+                        "${totals.count} ${if (totals.count == 1) "entry" else "entries"} · spent ${money(totals.spent)} · in ${money(totals.income)}",
+                        style = MaterialTheme.typography.titleSmall, modifier = Side,
+                    )
+                }
+                if (results.isEmpty()) {
+                    item(key = "result-empty") {
+                        EmptyState(Icons.Rounded.Search, "Nothing matches", "Try a different search, or tap Clear to reset the filters.")
+                    }
+                }
+                days.forEach { (day, list) ->
+                    item(key = "day-${day ?: "none"}") {
+                        Text(
+                            day?.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)) ?: "No date",
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Side,
+                        )
+                    }
+                    items(list, key = { "e-${it.key}" }) { e -> EntryRow(e, Side) { editing = e } }
+                }
+            } else {
+            item(key = "report") { MonthReportCard(report, Side) }
 
             item(key = "chart") {
                 AppCard(Side) {
@@ -187,8 +230,10 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                     }
                 }
             }
+            }
         }
     }
+    editing?.let { e -> EntryEditor(vm, e, categoryNames) { editing = null } }
 }
 
 /** What the bars and the green tick mean, in words as well as shape. */

@@ -23,6 +23,11 @@ data class Entry(
     /** Money moved between your own accounts: never spending and never income. */
     val isTransfer get() = category.equals(Calc.TRANSFER, ignoreCase = true)
     val isSpending get() = !isIncome && !isTransfer
+    /**
+     * Money lent to, borrowed from or paid back by someone else (see [Debt]): a transfer with one side outside your accounts.
+     * [place] holds the person's name. Like any transfer it is never spending or income; it moves only the account it has.
+     */
+    val isWithPerson get() = isTransfer && (account == null || toAccount == null)
 }
 
 /** What one account holds: its opening balance plus everything dated on or after its opening day. */

@@ -131,6 +131,8 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     }
 
     var expanded by remember { mutableStateOf<String?>(null) }
+    // A card with no amount opens by itself so the amount can be typed; this holds the ones the user closed again.
+    var closedByUser by remember { mutableStateOf(setOf<String>()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var dialog by remember { mutableStateOf<Pair<BulkAction, Boolean>?>(null) } // action, applies to the selection
     var pickCategory by remember { mutableStateOf(false) }
@@ -224,16 +226,20 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                             paired = p.matchedExpenseId?.let { byId[it] },
                             pairing = pairing,
                             duplicate = p.key in duplicates,
-                            expanded = expanded == p.key,
+                            expanded = expanded == p.key || (p.needsAmount && p.key !in closedByUser),
                             selecting = selecting,
                             isSelected = p.key in selected,
                             onDraft = { edits[p.key] = it },
-                            onToggleExpand = { expanded = if (expanded == p.key) null else p.key },
+                            onToggleExpand = {
+                                val open = expanded == p.key || (p.needsAmount && p.key !in closedByUser)
+                                if (open) { if (expanded == p.key) expanded = null; closedByUser = closedByUser + p.key }
+                                else { closedByUser = closedByUser - p.key; expanded = p.key }
+                            },
                             onSelect = { toggle(p) },
                             onConfirm = {
                                 val c = ReviewLogic.toConfirm(p, d)
                                 if (c == null || pairing) {
-                                    tell(if (pairing) "Use \"Yes, it's a transfer\" for this one" else "Enter a valid amount first")
+                                    tell(if (pairing) "Use \"Yes, it's a transfer\" for this one" else if (p.needsAmount) "Enter the amount first" else "Enter a valid amount first")
                                     false
                                 } else { vm.confirmPendingBatch(listOf(c)); true }
                             },
@@ -259,7 +265,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                 Text(
                     if (action == BulkAction.CONFIRM) {
                         ReviewLogic.summary(items) + "." +
-                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid amount, needs a transfer check, or a missing expense to explain)." else "") +
+                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid or missing amount, needs a transfer check, or a missing expense to explain)." else "") +
                             "\n\nReversal cards are never included. You can undo afterwards."
                     } else {
                         "Nothing is saved for these messages. Reversal cards stay in the list. You can undo afterwards."
@@ -398,7 +404,8 @@ private fun ReviewItem(
     val onDismissNow by rememberUpdatedState(onDismiss)
     val swipeOn = !expanded && !selecting
     // A missing-expense card needs a decision (what was it, or only fix the balance), so it never confirms on a swipe.
-    val quickConfirm = !pairing && !p.isMissing
+    // A card with no amount cannot be confirmed until one is typed in.
+    val quickConfirm = !pairing && !p.isMissing && !(p.needsAmount && draft.value == null)
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
@@ -417,7 +424,9 @@ private fun ReviewItem(
     }
     val title = draft.description.ifBlank { MerchantName.clean(p.merchant) }
         .ifBlank { if (p.isMissing) "Missing from ${p.account ?: p.sender}" else p.sender }
-    val amountText = (if (draft.mode == ReviewMode.INCOME) "+" else "") + moneyPrecise(draft.value ?: p.amount)
+    val amountText =
+        if (p.needsAmount && draft.value == null) "Amount needed"
+        else (if (draft.mode == ReviewMode.INCOME) "+" else "") + moneyPrecise(draft.value ?: p.amount)
     val time = Instant.ofEpochMilli(p.receivedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))
     val shape = RoundedCornerShape(18.dp)
     var menu by remember { mutableStateOf(false) }
@@ -448,7 +457,7 @@ private fun ReviewItem(
                         onLongClick = onSelect,
                     )
                     .semantics {
-                        contentDescription = "$title, $amountText EGP, ${draft.category}, $time" +
+                        contentDescription = "$title, $amountText" + (if (p.needsAmount && draft.value == null) "" else " EGP") + ", ${draft.category}, $time" +
                             (if (duplicate) ", possible duplicate" else "") + (if (p.isMissing) ", missing expense" else "")
                         customActions = buildList {
                             if (quickConfirm) add(CustomAccessibilityAction("Confirm") { onConfirm() })
@@ -491,6 +500,10 @@ private fun ReviewItem(
                         )
                     }
                     when {
+                        p.needsAmount && draft.value == null -> Text(
+                            "Telda didn't say how much. Enter the amount.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium,
+                        )
                         p.isMissing -> Text(
                             "Did you forget an expense?", fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium,
                         )
@@ -608,7 +621,9 @@ private fun Editor(
         }
 
         OutlinedTextField(
-            value = d.amount, onValueChange = { onDraft(d.copy(amount = Amounts.clean(it))) }, label = { Text("Amount (EGP)") },
+            value = d.amount, onValueChange = { onDraft(d.copy(amount = Amounts.clean(it))) }, label = { Text(if (p.needsAmount && d.value == null) "Amount (EGP), needed" else "Amount (EGP)") },
+            supportingText = if (p.needsAmount && d.value == null) ({ Text("Telda didn't say how much. Enter the amount.") }) else null,
+            isError = p.needsAmount && d.value == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
         )

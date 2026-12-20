@@ -178,9 +178,28 @@ object SmsParser {
     private val pot = """(?:main\s+account|[\p{L}\d][\p{L}\d ]{0,30}?\s+space)"""
     private val potMove = Regex("""\bfrom\s+$pot\s+to\s+$pot(?![\p{L}])""", RegexOption.IGNORE_CASE)
 
+    /** "Your transfer to your QNB account": a move to one of your own accounts, which has no "sent" wording. */
+    private val ownTransferEn = Regex("""\btransfer(?:red)?\b[^\n]{0,40}?\bto\s+your\s+(?!account\b|acc\b|a/c\b|wallet\b|card\b)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Who the money went to when the message names no shop: "transfer to Sample Name was sent", "You sent money to
+     * @samplename", "transfer to your QNB account". Telda leaves the amount out of such notifications.
+     */
+    private val recipientEn = Regex(
+        """\b(?:sent|transfer|transferred)\b[^\n]{0,40}?\bto\s+(?:your\s+)?(@?[\p{L}\d][\p{L}\d .'_\-]*?)""" +
+            """(?=\s+(?:account|acc|a/c|was|has|have|is|on|via|using|ref|successfully|with|from|for)(?![\p{L}])|[,;!\n]|\.(?:\s|${'$'})|${'$'})""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val recipientAr = Regex(
+        """(?:تحويل|إرسال|ارسال)[^\n]{0,40}?(?:إلى|الى)\s+(?!حساب)(.+?)(?=\s+(?:بنجاح|بتاريخ|عبر|يوم|الساعة)(?![\p{L}])|[,;\n]|\.(?:\s|$)|$)""",
+    )
+    private val notARecipient = setOf("you", "your", "account", "acc", "a/c", "wallet", "card")
+
     /** Why a message was or was not turned into an item, kept in the training log. */
     enum class Reason {
         SPENDING, INCOMING, REVERSAL, OTP, FAILED, INCOMING_OFF, NO_ACCOUNT, OFFER, CARD_PAYMENT, NO_AMOUNT, NOT_MONEY,
+        /** A money app (Telda) said money went out but not how much: kept with amount 0 so the user can type it in. */
+        NEEDS_AMOUNT,
         /** Set after parsing: a reversal for which nothing waiting or saved had the same amount. */
         REVERSAL_NO_MATCH,
     }
@@ -224,8 +243,20 @@ object SmsParser {
                 Reason.INCOMING,
             )
         }
-        if (!spending) return no(Reason.NOT_MONEY)
-        val amount = findAmount(text) ?: return no(Reason.NO_AMOUNT)
+        // only a money app: a bank SMS about a move to your own account keeps being ignored as before
+        val ownTransfer = fromMoneyApp && ownTransferEn.containsMatchIn(text)
+        if (!spending && !ownTransfer) return no(Reason.NOT_MONEY)
+        val amount = findAmount(text) ?: run {
+            // Telda's transfer notifications leave the amount out. Money clearly going out is kept with amount 0 (the user
+            // types it in); a bank SMS without an amount, offers and anything unclear are still dropped.
+            val out = clearlyOut || ownTransfer || ipn
+            if (!fromMoneyApp || !out || offerEn.containsMatchIn(text) || offerAr.any { it in text }) return no(Reason.NO_AMOUNT)
+            val who = findMerchant(text).ifEmpty { findRecipient(text) }
+            return Verdict(
+                ParsedSms(0.0, who, ipn = ipn, sent = sent || ownTransfer, cardRef = findCardRef(text)),
+                Reason.NEEDS_AMOUNT,
+            )
+        }
         val cash = cashEn.containsMatchIn(text) || cashAr.any { it in text }
         return Verdict(
             ParsedSms(amount, findMerchant(text), ipn = ipn, sent = sent, cash = cash, balance = findBalance(text), cardRef = findCardRef(text)),
@@ -280,6 +311,12 @@ object SmsParser {
         sequenceOf(merchantRe, datedMerchantRe)
             .mapNotNull { re -> re.find(text)?.groupValues?.get(1)?.replace(spaces, " ")?.trim()?.trimEnd('.', ' ') }
             .firstOrNull { m -> m.length in 2..40 && !m.first().isDigit() } ?: ""
+
+    /** The person or account a transfer went to ([recipientEn], [recipientAr]); empty when none is named. */
+    private fun findRecipient(text: String): String =
+        sequenceOf(recipientEn, recipientAr)
+            .mapNotNull { re -> re.find(text)?.groupValues?.get(1)?.replace(spaces, " ")?.trim()?.trimEnd('.', ' ') }
+            .firstOrNull { r -> r.length in 2..40 && r.lowercase() !in notARecipient } ?: ""
 
     private fun findNote(text: String): String = noteRe.find(text)?.groupValues?.get(1)?.replace(spaces, " ")?.trim() ?: ""
 

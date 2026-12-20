@@ -52,9 +52,13 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
     val names = accountNames()
     val hub = hubAccount()
     val cash = cashAccount()
-    var account by remember(entry.key) { mutableStateOf(entry.account ?: if (transfer) hub else null) }
+    // Money lent to or paid back by someone (Debts) keeps its one account; the person's side stays empty.
+    val withPerson = entry.isWithPerson
+    var account by remember(entry.key) { mutableStateOf(entry.account ?: if (transfer && !withPerson) hub else null) }
     var toAccount by remember(entry.key) {
-        mutableStateOf(entry.toAccount ?: if (transfer) cash?.takeIf { it != hub } ?: names.firstOrNull { it != hub } else null)
+        mutableStateOf(
+            entry.toAccount ?: if (transfer && !withPerson) cash?.takeIf { it != hub } ?: names.firstOrNull { it != hub } else null,
+        )
     }
     var amount by remember(entry.key) { mutableStateOf(java.math.BigDecimal.valueOf(entry.amount).stripTrailingZeros().toPlainString()) }
     var description by remember(entry.key) { mutableStateOf(entry.description) }
@@ -94,6 +98,7 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                     Spacer(Modifier.width(Spacing.md))
                     Text(
                         when {
+                            withPerson -> if (entry.account != null) "Money to ${entry.place.ifBlank { "someone" }}" else "Money from ${entry.place.ifBlank { "someone" }}"
                             transfer -> "Edit transfer"
                             income -> "Edit income"
                             else -> "Edit expense"
@@ -110,7 +115,20 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
                     FieldLabel("Category")
                     CategoryChips(ordered, category, { category = it })
                 }
-                if (transfer) {
+                if (withPerson) {
+                    val person = entry.place.ifBlank { "someone" }
+                    if (entry.account != null) {
+                        FieldLabel("From (to $person)")
+                        AccountChips(account, { account = it })
+                    } else {
+                        FieldLabel("To (from $person)")
+                        AccountChips(toAccount, { toAccount = it })
+                    }
+                    Text(
+                        "Part of what you and $person owe each other. A new amount changes the debt too; see Debts.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (transfer) {
                     FieldLabel("From")
                     AccountChips(account, { account = it; if (toAccount == it) toAccount = names.firstOrNull { a -> a != it } })
                     FieldLabel("To")

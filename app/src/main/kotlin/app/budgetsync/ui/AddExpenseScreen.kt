@@ -7,6 +7,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -34,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -44,6 +50,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
 import app.budgetsync.data.Amounts
+import app.budgetsync.data.Debts
 import app.budgetsync.data.Entry
 import app.budgetsync.data.MerchantName
 import java.time.Instant
@@ -121,7 +130,19 @@ fun AddExpenseScreen(
     val suggestions = vm.suggestions(effectiveCategory).filter { !it.equals(description.trim(), ignoreCase = true) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val canSave = value != null && value > 0 && (!transfer || (toAccount != null && fromAccount != toAccount))
+    // Split with friends (spending only): who it was shared with, shares typed in by hand, and who paid (null: you).
+    var splitting by remember { mutableStateOf(false) }
+    val friends = remember { mutableStateListOf<String>() }
+    val fixedShares = remember { mutableStateMapOf<String, String>() }
+    var paidBy by remember { mutableStateOf<String?>(null) }
+    val debts by vm.debts.collectAsState()
+    val split = Debts.split(
+        value ?: 0.0, friends.toList(),
+        fixedShares.mapNotNull { (k, v) -> Amounts.parse(v)?.let { k to it } }.toMap(),
+    )
+    val splitNow = splitting && kind == AddKind.EXPENSE
+    val canSave = value != null && value > 0 && (!transfer || (toAccount != null && fromAccount != toAccount)) &&
+        (!splitNow || split.error == null)
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         // The header and the Save bar stay put; only the fields in between scroll, and everything rides above the keyboard.
@@ -172,8 +193,21 @@ fun AddExpenseScreen(
                     AddKind.EXPENSE -> {
                         FieldLabel("Category")
                         CategoryChips(ordered, category, { category = it; categoryPicked = true }, onNew = { addingCategory = true })
-                        FieldLabel("Paid from")
-                        AccountChips(expenseAccount, { chooseExpenseAccount(it) })
+                        FilterChip(
+                            selected = splitting, onClick = { splitting = !splitting },
+                            label = { Text("Split with friends") },
+                            leadingIcon = { Icon(Icons.Rounded.Group, null, Modifier.size(18.dp)) },
+                        )
+                        if (splitting) {
+                            SplitSection(
+                                split = split, friends = friends, fixedShares = fixedShares, paidBy = paidBy,
+                                onPaidBy = { paidBy = it }, known = Debts.knownPeople(debts),
+                            )
+                        }
+                        if (!splitting || paidBy == null) {
+                            FieldLabel("Paid from")
+                            AccountChips(expenseAccount, { chooseExpenseAccount(it) })
+                        }
                     }
                     AddKind.INCOME -> {
                         FieldLabel("Received in")
@@ -205,10 +239,19 @@ fun AddExpenseScreen(
                 label = when (kind) {
                     AddKind.INCOME -> "Save income"
                     AddKind.TRANSFER -> "Save transfer"
-                    AddKind.EXPENSE -> "Save expense"
+                    AddKind.EXPENSE -> if (splitNow) "Save split" else "Save expense"
                 },
                 enabled = canSave,
             ) {
+                if (splitNow) {
+                    val payer = paidBy?.let { p -> friends.firstOrNull { it.equals(p, ignoreCase = true) } }
+                    vm.addSplit(
+                        total = value!!, myShare = split.myShare, shares = split.shares, paidBy = payer,
+                        category = category, description = description.trim(), date = date, account = expenseAccount,
+                    )
+                    onBack()
+                    return@SaveBar
+                }
                 when (kind) {
                     AddKind.TRANSFER -> onSave(value!!, effectiveCategory, description.trim(), date, fromAccount, toAccount)
                     AddKind.INCOME -> onSave(value!!, effectiveCategory, description.trim(), date, incomeAccount, null)
@@ -226,6 +269,80 @@ fun AddExpenseScreen(
     }
 
     if (picking) DatePickerHost(date, onDate = { date = it }, onDismiss = { picking = false })
+}
+
+/**
+ * Splitting the bill: who paid (you or one of the friends), the friends it was shared with, and each one's share. Shares
+ * start equal; typing one fixes it and the rest share what is left. Your share is what counts as your spending.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SplitSection(
+    split: Debts.Split, friends: MutableList<String>, fixedShares: MutableMap<String, String>, paidBy: String?,
+    onPaidBy: (String?) -> Unit, known: List<String>,
+) {
+    var newFriend by remember { mutableStateOf("") }
+    fun add(name: String) {
+        val n = name.trim()
+        if (n.isNotEmpty() && Debts.nameError(n) == null && friends.none { it.equals(n, ignoreCase = true) }) friends.add(n)
+        newFriend = ""
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        FieldLabel("Shared with")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                newFriend, { newFriend = it }, label = { Text("Friend's name") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                shape = RoundedCornerShape(Corners.tile), modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { add(newFriend) }, enabled = newFriend.isNotBlank()) { Text("Add") }
+        }
+        val picks = known.filter { k -> friends.none { it.equals(k, ignoreCase = true) } }.take(8)
+        if (picks.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                picks.forEach { k -> AssistChip(onClick = { add(k) }, label = { Text(k) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) }) }
+            }
+        }
+        split.shares.forEach { (name, share) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // empty while it is an equal share (shown greyed); typing fixes it
+                OutlinedTextField(
+                    fixedShares[name] ?: "",
+                    { typed -> Amounts.clean(typed).let { if (it.isBlank()) fixedShares.remove(name) else fixedShares[name] = it } },
+                    label = { Text("Share") }, placeholder = { Text(moneyPrecise(share)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(Corners.tile), modifier = Modifier.width(120.dp),
+                )
+                IconButton(onClick = {
+                    friends.removeAll { it.equals(name, ignoreCase = true) }
+                    fixedShares.remove(name)
+                    if (paidBy.equals(name, ignoreCase = true)) onPaidBy(null)
+                }) { Icon(Icons.Rounded.Close, "Remove $name") }
+            }
+        }
+        if (split.shares.isNotEmpty()) {
+            Text(
+                "Your share: ${moneyPrecise(split.myShare)} EGP",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            )
+            FieldLabel("Who paid")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                FilterChip(selected = paidBy == null, onClick = { onPaidBy(null) }, label = { Text("Me") })
+                split.shares.forEach { (name, _) ->
+                    FilterChip(selected = paidBy.equals(name, ignoreCase = true), onClick = { onPaidBy(name) }, label = { Text(name) })
+                }
+            }
+            Text(
+                if (paidBy == null) "You paid it all. The others' shares are added to what they owe you, in Debts."
+                else "$paidBy paid. Your share counts as your spending and is added to what you owe $paidBy, in Debts.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        split.error?.takeIf { friends.isNotEmpty() }?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 // ---- pieces shared with the entry editor -----------------------------------------------------------------------

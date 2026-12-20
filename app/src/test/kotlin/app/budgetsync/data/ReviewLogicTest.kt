@@ -171,6 +171,38 @@ class ReviewLogicTest {
         assertNull(Accounts.defaultCategory(null))
     }
 
+    private fun needsAmount(merchant: String, account: String? = null) =
+        PendingSms(key = "n", sender = "Telda", amount = 0.0, merchant = merchant, receivedAt = 1, sent = true, account = account)
+
+    @Test fun itemWithoutAmountStartsEmptyAndIsNeverQuickConfirmed() {
+        val item = needsAmount("Sample Name")
+        assertTrue(item.needsAmount)
+        assertFalse(ReviewLogic.quickConfirmable(item, emptySet()))
+        val d = ReviewLogic.initialDraft(item, MAIN, "Other")
+        assertEquals("", d.amount)
+        assertEquals(ReviewMode.EXPENSE, d.mode)
+        assertFalse(d.ready)
+        assertNull(ReviewLogic.toConfirm(item, d))
+        assertEquals(50.0, ReviewLogic.toConfirm(item, d.copy(amount = "50"))!!.amount, 0.0)
+        assertTrue(ReviewLogic.quickConfirmable(p("x", 10.0, "Shop", 1), emptySet()))
+    }
+
+    @Test fun transferToOwnAccountWithoutAmountStartsAsTransfer() {
+        val d = ReviewLogic.initialDraft(needsAmount(CARD), MAIN, "Other")
+        assertEquals(ReviewMode.TRANSFER, d.mode)
+        assertEquals(MAIN, d.from)
+        assertEquals(CARD, d.to)
+        assertEquals("", d.amount)
+        // to the account it came from: not a transfer
+        assertEquals(ReviewMode.EXPENSE, ReviewLogic.initialDraft(needsAmount(MAIN), MAIN, "Other").mode)
+    }
+
+    @Test fun itemsWithoutAmountAreNeverDuplicates() {
+        val a = needsAmount("Sample Name").copy(key = "a")
+        val b = needsAmount("Sample Name").copy(key = "b", receivedAt = 2)
+        assertTrue(ReviewLogic.duplicateKeys(listOf(a, b)).isEmpty())
+    }
+
     private companion object {
         const val MAIN = "Main account"
         const val CARD = "Sample Card"

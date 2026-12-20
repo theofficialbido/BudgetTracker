@@ -8,7 +8,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
@@ -24,6 +34,13 @@ import app.budgetsync.ui.AccountScreen
 import app.budgetsync.ui.AddExpenseScreen
 import app.budgetsync.ui.BudgetTheme
 import app.budgetsync.ui.CategoryDetailScreen
+import app.budgetsync.ui.DebtsScreen
+import app.budgetsync.ui.FloatingTabBar
+import app.budgetsync.ui.LocalTabBarPadding
+import app.budgetsync.ui.TabBarClearance
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import app.budgetsync.ui.TabItem
 import app.budgetsync.ui.HistoryScreen
 import app.budgetsync.ui.HomeScreen
 import app.budgetsync.ui.LocalAccountLooks
@@ -32,7 +49,7 @@ import app.budgetsync.ui.LocalCategoryEmojis
 import app.budgetsync.ui.ReviewScreen
 import app.budgetsync.ui.SettingsScreen
 
-enum class Screen { HOME, ADD, CATEGORY, HISTORY, REVIEW, SETTINGS, ACCOUNT }
+enum class Screen { HOME, ADD, CATEGORY, HISTORY, REVIEW, SETTINGS, ACCOUNT, DEBTS }
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -114,6 +131,10 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     CompositionLocalProvider(
         LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks, LocalAccounts provides accounts,
     ) {
+        // Home, History and Debts are the three tabs; every other screen covers the whole window and goes back to Home.
+        val tabbed = screen == Screen.HOME || screen == Screen.HISTORY || screen == Screen.DEBTS
+        Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalTabBarPadding provides if (tabbed) TabBarClearance else 0.dp) {
         when (screen) {
             Screen.HOME -> HomeScreen(
                 vm,
@@ -140,11 +161,26 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
             Screen.HISTORY -> HistoryScreen(
                 vm,
                 onCategory = { name, month -> selectedCategory = name; selectedMonth = month; screen = Screen.CATEGORY },
-                onBack = { screen = Screen.HOME },
             )
             Screen.REVIEW -> ReviewScreen(vm, categories, onBack = { screen = Screen.HOME })
             Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
             Screen.ACCOUNT -> AccountScreen(vm, selectedAccount, categories, onBack = { screen = Screen.HOME })
+            Screen.DEBTS -> DebtsScreen(vm)
+        }
+        }
+        if (tabbed) {
+            val tabScreens = listOf(Screen.HOME, Screen.HISTORY, Screen.DEBTS)
+            FloatingTabBar(
+                tabs = listOf(
+                    TabItem("Home", Icons.Outlined.Home, Icons.Filled.Home),
+                    TabItem("History", Icons.Outlined.History, Icons.Filled.History),
+                    TabItem("Debts", Icons.Outlined.Handshake, Icons.Filled.Handshake),
+                ),
+                selected = tabScreens.indexOf(screen),
+                onSelect = { screen = tabScreens[it] },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
         }
         UpdatePrompt(vm)
     }

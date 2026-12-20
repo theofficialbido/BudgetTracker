@@ -102,6 +102,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val entries: StateFlow<List<Entry>> = db.expenseDao().all().map { Calc.entries(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Every debt row, newest first: who owes you and whom you owe (see [app.budgetsync.data.Debts]). */
+    val debts: StateFlow<List<app.budgetsync.data.Debt>> = db.debtDao().all()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _categoryOrder = MutableStateFlow(prefs.categoryOrder)
 
     /** The order the user gave the categories (drag on Home); empty until they do. */
@@ -397,16 +401,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         entry: Entry, date: LocalDate, category: String, description: String, amount: Double, account: String?, toAccount: String?,
     ): String? {
         val transfer = category == TRANSFER
-        if (transfer && (account == null || toAccount == null || account == toAccount)) return "Pick two different accounts."
+        // Money lent to or paid back by someone keeps its one account and its person (Debts); other transfers need two accounts.
+        if (entry.isWithPerson) {
+            if ((entry.account == null) != (account == null) || (entry.toAccount == null) != (toAccount == null)) return "Change this in Debts."
+        } else if (transfer && (account == null || toAccount == null || account == toAccount)) return "Pick two different accounts."
         val to = if (transfer) toAccount else null
-        if (db.expenseDao().edit(entry.key, date.toString(), category, description, amount, account, to) == 0) return "This entry no longer exists."
+        val changed = db.withTransaction {
+            val n = db.expenseDao().edit(entry.key, date.toString(), category, description, amount, account, to)
+            if (n > 0) db.debtDao().followEntry(entry.key, amount, date.toString())
+            n
+        }
+        if (changed == 0) return "This entry no longer exists."
         say("Saved")
         refreshWidget()
         return null
     }
 
     suspend fun deleteEntry(entry: Entry): String? {
-        if (db.expenseDao().delete(entry.key) == 0) return "This entry no longer exists."
+        // a debt that goes with the entry (money lent, a share of a bill) goes with it
+        val deleted = db.withTransaction { db.expenseDao().delete(entry.key).also { if (it > 0) db.debtDao().deleteForEntry(entry.key) } }
+        if (deleted == 0) return "This entry no longer exists."
         say("Deleted")
         refreshWidget()
         return null
@@ -439,6 +453,143 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // start from where things stand now, so switching alerts on does not announce what was already true
         viewModelScope.launch { runCatching { Alerts.snapshot(getApplication()) } }
     }
+
+    // ---- debts and splitting a bill ---------------------------------------------------------------------------------
+
+    /**
+     * Money you lent [person] ([lent] true) or borrowed from them. [account] is where it left or arrived; with one, a
+     * transfer to or from that person moves its balance. Null when it did not go through one of your accounts.
+     */
+    fun addLoan(person: String, amount: Double, date: LocalDate, lent: Boolean, account: String?, note: String) {
+        val name = person.trim()
+        viewModelScope.launch {
+            val entry = account?.let {
+                Expense(
+                    date = date.toString(), category = TRANSFER, amount = amount, place = name,
+                    description = note.trim().ifBlank { if (lent) "Lent to $name" else "Borrowed from $name" },
+                    account = if (lent) it else null, toAccount = if (lent) null else it,
+                )
+            }
+            val debt = app.budgetsync.data.Debt(
+                person = name, amount = if (lent) amount else -amount, date = date.toString(), note = note.trim(),
+                kind = if (lent) app.budgetsync.data.Debts.LENT else app.budgetsync.data.Debts.BORROWED, entryId = entry?.id,
+            )
+            db.withTransaction { entry?.let { db.expenseDao().insert(it) }; db.debtDao().insert(debt) }
+            say(if (lent) "$name owes you ${figure(amount)} EGP more" else "You owe $name ${figure(amount)} EGP more")
+            refreshWidget()
+        }
+    }
+
+    /**
+     * [person] paid you back ([toMe] true) or you paid them back. [account] is where the money arrived or left, or null
+     * when it did not go through one of your accounts (or the debt was let go).
+     */
+    fun settleDebt(person: String, amount: Double, date: LocalDate, toMe: Boolean, account: String?) {
+        val name = person.trim()
+        viewModelScope.launch {
+            val entry = account?.let {
+                Expense(
+                    date = date.toString(), category = TRANSFER, amount = amount, place = name,
+                    description = if (toMe) "$name paid back" else "Paid back $name",
+                    account = if (toMe) null else it, toAccount = if (toMe) it else null,
+                )
+            }
+            val debt = app.budgetsync.data.Debt(
+                person = name, amount = if (toMe) -amount else amount, date = date.toString(), note = "",
+                kind = if (toMe) app.budgetsync.data.Debts.PAID_BACK_TO_ME else app.budgetsync.data.Debts.I_PAID_BACK,
+                entryId = entry?.id,
+            )
+            db.withTransaction { entry?.let { db.expenseDao().insert(it) }; db.debtDao().insert(debt) }
+            say(if (toMe) "$name paid back ${figure(amount)} EGP" else "You paid $name back ${figure(amount)} EGP")
+            refreshWidget()
+        }
+    }
+
+    /** Removes one debt row and the entry that went with it. */
+    fun deleteDebt(debt: app.budgetsync.data.Debt) {
+        viewModelScope.launch {
+            db.withTransaction {
+                db.debtDao().delete(debt.id)
+                debt.entryId?.let { db.expenseDao().delete(it) }
+            }
+            say("Deleted")
+            refreshWidget()
+        }
+    }
+
+    /** Gives a person a new name everywhere: their debts and the transfers with them. */
+    fun renamePerson(from: String, to: String): String? {
+        app.budgetsync.data.Debts.nameError(to)?.let { return it }
+        viewModelScope.launch {
+            db.withTransaction {
+                val ids = db.debtDao().allNow().filter { it.person.equals(from, ignoreCase = true) }.mapNotNull { it.entryId }.toSet()
+                db.debtDao().renamePerson(from, to.trim())
+                ids.forEach { id -> db.expenseDao().get(id)?.let { e -> if (e.place.equals(from, true)) db.expenseDao().insert(e.copy(place = to.trim())) } }
+            }
+        }
+        return null
+    }
+
+    /**
+     * A bill split with friends. [shares] is each friend's share by name; [myShare] is yours.
+     * - You paid ([paidBy] null) from [account]: your share is an expense in [category], and each friend's share is money
+     *   that left [account] for them (a transfer), which they now owe you.
+     * - [paidBy] (a friend) paid: your share is an expense in [category] from none of your accounts, and you owe them it.
+     *   The other friends' shares are between them.
+     */
+    fun addSplit(
+        total: Double, myShare: Double, shares: List<Pair<String, Double>>, paidBy: String?, category: String,
+        description: String, date: LocalDate, account: String?,
+    ) {
+        val what = description.trim().ifBlank { category }
+        viewModelScope.launch {
+            db.withTransaction {
+                if (paidBy == null) {
+                    if (myShare > 0) {
+                        db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description.trim(), amount = myShare, account = account))
+                    }
+                    shares.filter { it.second > 0 }.forEach { (person, share) ->
+                        val name = person.trim()
+                        val entry = account?.let {
+                            Expense(
+                                date = date.toString(), category = TRANSFER, amount = share, place = name,
+                                description = "$name's share · $what", account = it, toAccount = null,
+                            )
+                        }
+                        entry?.let { db.expenseDao().insert(it) }
+                        db.debtDao().insert(
+                            app.budgetsync.data.Debt(
+                                person = name, amount = share, date = date.toString(), note = what,
+                                kind = app.budgetsync.data.Debts.THEIR_SHARE, entryId = entry?.id,
+                            ),
+                        )
+                    }
+                } else if (myShare > 0) {
+                    val name = paidBy.trim()
+                    val mine = Expense(
+                        date = date.toString(), category = category, description = description.trim(), amount = myShare,
+                        account = null, place = name,
+                    )
+                    db.expenseDao().insert(mine)
+                    db.debtDao().insert(
+                        app.budgetsync.data.Debt(
+                            person = name, amount = -myShare, date = date.toString(), note = what,
+                            kind = app.budgetsync.data.Debts.MY_SHARE, entryId = mine.id,
+                        ),
+                    )
+                }
+            }
+            if (paidBy == null && account != null) rememberAccount(false, account)
+            say(
+                if (paidBy == null) "Split saved · your share ${figure(myShare)} EGP of ${figure(total)}"
+                else "Split saved · you owe ${paidBy.trim()} ${figure(myShare)} EGP",
+            )
+            refreshWidget()
+            runCatching { Alerts.evaluate(getApplication()) }
+        }
+    }
+
+    private fun figure(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
     /**
      * Expenses, income and transfers share one path; income and transfers are just the categories "Income" and "Transfer".

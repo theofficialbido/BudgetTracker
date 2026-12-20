@@ -274,12 +274,37 @@ interface AccountDao {
     suspend fun delete(name: String)
 }
 
+@Dao
+interface DebtDao {
+    @Query("SELECT * FROM debts ORDER BY date DESC, createdAt DESC")
+    fun all(): Flow<List<Debt>>
+
+    @Query("SELECT * FROM debts")
+    suspend fun allNow(): List<Debt>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(debt: Debt)
+
+    @Query("DELETE FROM debts WHERE id = :id")
+    suspend fun delete(id: String): Int
+
+    @Query("DELETE FROM debts WHERE entryId = :entryId")
+    suspend fun deleteForEntry(entryId: String): Int
+
+    /** After the entry that goes with a debt is edited: the debt keeps its direction and takes the new amount. */
+    @Query("UPDATE debts SET amount = CASE WHEN amount < 0 THEN -:amount ELSE :amount END, date = :date WHERE entryId = :entryId")
+    suspend fun followEntry(entryId: String, amount: Double, date: String): Int
+
+    @Query("UPDATE debts SET person = :to WHERE person = :from COLLATE NOCASE")
+    suspend fun renamePerson(from: String, to: String)
+}
+
 @Database(
     entities = [
         Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class,
-        AccountSetting::class,
+        AccountSetting::class, Debt::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -290,6 +315,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun planDao(): PlanDao
     abstract fun messageLogDao(): MessageLogDao
     abstract fun accountDao(): AccountDao
+    abstract fun debtDao(): DebtDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -323,6 +349,18 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
             Accounts.use(list)
+        }
+
+        /** Debts: who owes you, and whom you owe. A new, empty table; nothing existing changes. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `debts` (`id` TEXT NOT NULL, `person` TEXT NOT NULL, `amount` REAL NOT NULL, " +
+                        "`date` TEXT NOT NULL, `note` TEXT NOT NULL, `kind` TEXT NOT NULL, `entryId` TEXT, " +
+                        "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_debts_entryId` ON `debts` (`entryId`)")
+            }
         }
 
         /**
@@ -492,7 +530,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db, withDetails = true)
