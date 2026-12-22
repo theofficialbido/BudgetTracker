@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,7 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
         snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
     ) { pad ->
         LazyColumn(
-            Modifier.padding(bottom = pad.calculateBottomPadding()),
+            Modifier.padding(bottom = pad.calculateBottomPadding()).imePadding(),
             contentPadding = PaddingValues(bottom = Spacing.xxl + LocalTabBarPadding.current),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
