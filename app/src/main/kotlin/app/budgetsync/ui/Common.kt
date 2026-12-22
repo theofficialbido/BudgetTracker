@@ -160,10 +160,13 @@ private fun CategoryDialog(
     )
 }
 
-fun money(v: Double): String = String.format(Locale.US, "%,.0f", v)
+/** To the pound; never "-0". */
+fun money(v: Double): String = String.format(Locale.US, "%,.0f", if (kotlin.math.abs(v) < 0.5) 0.0 else v)
 
-fun moneyPrecise(v: Double): String =
-    if (v % 1.0 == 0.0) money(v) else String.format(Locale.US, "%,.2f", v)
+fun moneyPrecise(v: Double): String {
+    val r = Math.round(v * 100) / 100.0
+    return if (r % 1.0 == 0.0) money(r) else String.format(Locale.US, "%,.2f", r)
+}
 
 /** A short figure for narrow tiles: "9,999", "12.3k", "123k", "1.2M". Use [money] wherever there is room. */
 fun moneyShort(v: Double): String {

@@ -113,7 +113,7 @@ object Calc {
             list.map { s ->
                 val day = parse(s.openingDay) ?: fallbackDay
                 val moved = entries.filter { it.date != null && !it.date.isBefore(day) }.sumOf { effectOn(it, s.name) }
-                AccountBalance(s.name, s.name == hub, s.openingBalance, day, s.openingBalance + moved)
+                AccountBalance(s.name, s.name == hub, s.openingBalance, day, toCents(s.openingBalance + moved))
             }
         }
 
@@ -127,7 +127,10 @@ object Calc {
      * and nothing carries over; every consumer (Home, widget, daily allowance, forecast, assistant, BaseCamp) uses this.
      */
     fun totalBalance(entries: List<Entry>, settings: List<AccountSetting>, fallbackDay: LocalDate): Double =
-        balances(entries, settings, fallbackDay).sumOf { it.balance }
+        toCents(balances(entries, settings, fallbackDay).sumOf { it.balance })
+
+    /** To the piastre and never -0, so adding many amounts up does not leave a balance like -0.00000001. */
+    private fun toCents(v: Double) = Math.round(v * 100) / 100.0
 
     /** True once any account has an opening balance; until then the total is only what the entries moved. */
     fun hasOpeningBalances(balances: List<AccountBalance>): Boolean = balances.any { it.openingBalance != 0.0 }
