@@ -1,6 +1,7 @@
 package app.budgetsync.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -163,6 +164,7 @@ object Alerts {
     fun note(context: Context, id: Int, title: String, text: String) = post(context, id, title, text)
 
     /** [openAdd] makes a tap on the notification open the Add expense screen directly. */
+    @SuppressLint("MissingPermission")   // canNotify checks it, which lint does not follow
     private fun post(context: Context, id: Int, title: String, text: String, openAdd: Boolean = false) {
         if (!canNotify(context)) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
