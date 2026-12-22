@@ -603,6 +603,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     SettingRow(
                         Icons.Rounded.Info, "BudgetSync",
                         "Version ${installed.second} · build ${installed.first}. A private budget tracker that reads your bank messages. Everything stays on this phone.",
+                        maxLines = Int.MAX_VALUE,
                     )
                 }
             }
@@ -1382,7 +1383,7 @@ private fun RowDivider() {
 @Composable
 private fun SettingRow(
     icon: ImageVector, title: String, description: String?, modifier: Modifier = Modifier, inset: Boolean = true,
-    warning: String? = null, trailing: @Composable () -> Unit = {},
+    warning: String? = null, maxLines: Int = 3, trailing: @Composable () -> Unit = {},
 ) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp).then(if (inset) Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm) else Modifier.padding(vertical = Spacing.sm)),
@@ -1392,7 +1393,7 @@ private fun SettingRow(
         Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             description?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
             }
             warning?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {
