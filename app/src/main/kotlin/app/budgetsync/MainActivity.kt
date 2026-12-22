@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import app.budgetsync.ui.AccountScreen
 import app.budgetsync.ui.AddExpenseScreen
@@ -120,7 +121,12 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
     var selectedCategory by rememberSaveable { mutableStateOf("") }
     var selectedMonth by rememberSaveable { mutableStateOf("") }   // "" means the current month
     var selectedAccount by rememberSaveable { mutableStateOf("") }
-    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+    // A category opened from History goes back there; everything else goes back to Home.
+    fun back() { screen = if (screen == Screen.CATEGORY && selectedMonth.isNotBlank()) Screen.HISTORY else Screen.HOME }
+    BackHandler(enabled = screen != Screen.HOME) { back() }
+    // History keeps its month, filters and place while one of its categories is open, and starts afresh otherwise.
+    val savedScreens = rememberSaveableStateHolder()
+    LaunchedEffect(screen) { if (screen != Screen.HISTORY && screen != Screen.CATEGORY) savedScreens.removeState(Screen.HISTORY.name) }
     val categories by vm.categories.collectAsState()
     val emojis by vm.categoryEmojis.collectAsState()
     val accountLooks by vm.accountLooks.collectAsState()
@@ -177,12 +183,14 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
             Screen.CATEGORY -> CategoryDetailScreen(
                 vm, selectedCategory, categories = categories, initialMonth = selectedMonth.ifBlank { null },
                 onRenamed = { selectedCategory = it },
-                onBack = { screen = if (selectedMonth.isBlank()) Screen.HOME else Screen.HISTORY },
+                onBack = { back() },
             )
-            Screen.HISTORY -> HistoryScreen(
-                vm,
-                onCategory = { name, month -> selectedCategory = name; selectedMonth = month; screen = Screen.CATEGORY },
-            )
+            Screen.HISTORY -> savedScreens.SaveableStateProvider(Screen.HISTORY.name) {
+                HistoryScreen(
+                    vm,
+                    onCategory = { name, month -> selectedCategory = name; selectedMonth = month; screen = Screen.CATEGORY },
+                )
+            }
             Screen.REVIEW -> ReviewScreen(vm, categories, onBack = { screen = Screen.HOME })
             Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.HOME })
             Screen.ACCOUNT -> AccountScreen(vm, selectedAccount, categories, onBack = { screen = Screen.HOME })

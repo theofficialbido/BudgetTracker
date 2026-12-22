@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.budgetsync.data.Entry
@@ -54,12 +55,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
 import app.budgetsync.data.Calc
+import app.budgetsync.data.HistoryPeriod
+import app.budgetsync.data.HistoryType
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private val Side = Modifier.padding(horizontal = Spacing.screen)
+
+private val FilterSaver = listSaver<HistoryFilter, String?>(
+    save = { listOf(it.query, it.type.name, it.account, it.category, it.period?.name) },
+    restore = { (query, type, account, category, period) ->
+        HistoryFilter(query.orEmpty(), HistoryType.valueOf(type!!), account, category, period?.let { HistoryPeriod.valueOf(it) })
+    },
+)
 
 private fun shortMonth(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH))
 private fun fullMonth(m: YearMonth) = m.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
@@ -89,7 +99,7 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
         .sortedByDescending { it.actual }
     val prevName = shortMonth(selected.minusMonths(1))
     val categoryNames by vm.categories.collectAsState()
-    var filter by remember { mutableStateOf(HistoryFilter()) }
+    var filter by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(HistoryFilter()) }
     var editing by remember { mutableStateOf<Entry?>(null) }
     val results = remember(entries, filter, bounds) { if (filter.isActive) filter.apply(entries, LocalDate.now(), bounds) else emptyList() }
     val totals = remember(results) { HistoryFilter.totals(results) }
