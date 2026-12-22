@@ -351,9 +351,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts [month] on [date] (e.g. October from 25 September); the month before ends the day before. Returns an error, or null. */
     fun startMonthOn(month: YearMonth, date: LocalDate): String? {
         val next = _bounds.value.withStart(month, date)
-            ?: return "${monthName(month)} can only start between ${_bounds.value.allowedStarts(month).let { "${it.start} and ${it.endInclusive}" }}."
+            ?: return "${monthName(month)} can only start between ${_bounds.value.allowedStarts(month).let { "${dayText(it.start)} and ${dayText(it.endInclusive)}" }}."
         saveBounds(next)
-        say(if (date == month.atDay(1)) "${monthName(month)} starts on the 1st again" else "${monthName(month)} now starts on $date")
+        say(if (date == month.atDay(1)) "${monthName(month)} starts on the 1st again" else "${monthName(month)} now starts on ${dayText(date)}")
         return null
     }
 
@@ -361,9 +361,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun endMonthOn(month: YearMonth, date: LocalDate): String? {
         val following = month.plusMonths(1)
         val next = _bounds.value.withStart(following, date.plusDays(1))
-            ?: return "${monthName(month)} can only end between ${_bounds.value.allowedStarts(following).let { "${it.start.minusDays(1)} and ${it.endInclusive.minusDays(1)}" }}."
+            ?: return "${monthName(month)} can only end between ${_bounds.value.allowedStarts(following).let { "${dayText(it.start.minusDays(1))} and ${dayText(it.endInclusive.minusDays(1))}" }}."
         saveBounds(next)
-        say(if (date == month.atEndOfMonth()) "${monthName(month)} ends on its last day again" else "${monthName(month)} now ends on $date")
+        say(if (date == month.atEndOfMonth()) "${monthName(month)} ends on its last day again" else "${monthName(month)} now ends on ${dayText(date)}")
         return null
     }
 
@@ -601,7 +601,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun figure(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+    /** An amount and a date in a message, written as on the screens. */
+    private fun figure(v: Double) = app.budgetsync.ui.moneyPrecise(v)
+    private fun dayText(d: LocalDate) = d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
 
     /**
      * Expenses, income and transfers share one path; income and transfers are just the categories "Income" and "Transfer".
@@ -617,10 +619,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             db.expenseDao().insert(e)
             // "Saved 120 EGP · Groceries", with Undo
-            val figure = if (amount % 1.0 == 0.0) amount.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amount)
             val what = if (transfer) "${account ?: "?"} → ${toAccount ?: "?"}"
             else app.budgetsync.data.MerchantName.clean(description).ifBlank { category }
-            say("Saved $figure EGP · $what") {
+            say("Saved ${figure(amount)} EGP · $what") {
                 viewModelScope.launch {
                     db.expenseDao().delete(e.id)
                     say("Removed")
@@ -1039,7 +1040,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } ?: return@launch
             refreshWidget()
             say(
-                "$account balance lowered by ${moneyText(p.amount)} EGP",
+                "$account balance lowered by ${figure(p.amount)} EGP",
                 undo = {
                     viewModelScope.launch {
                         db.withTransaction {
@@ -1052,8 +1053,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
-
-    private fun moneyText(v: Double) = java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
 
     fun dismissPending(p: PendingSms) = dismissPendingBatch(listOf(p))
 
