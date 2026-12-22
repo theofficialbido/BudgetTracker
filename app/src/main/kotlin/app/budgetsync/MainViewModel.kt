@@ -127,6 +127,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The month the home screen is about. Refreshed whenever the app comes to the front, so it rolls over at month end. */
     private val currentMonth = MutableStateFlow(_bounds.value.monthOf(LocalDate.now()))
 
+    /** Today, refreshed the same way, so the days left and what is safe per day move on with the date. */
+    private val today = MutableStateFlow(LocalDate.now())
+
     /** Plans set in the app, and what was decided at each month end. */
     val plans: StateFlow<Map<String, Double>> = db.planDao().all().map { Calc.planMap(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -169,6 +172,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onOpen() {
+        today.value = LocalDate.now()
         currentMonth.value = _bounds.value.monthOf(LocalDate.now())
         SmsScanScheduler.ensurePeriodic(getApplication())
         BaseCampSync.ensurePeriodic(getApplication())
@@ -324,8 +328,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val incomeTemplates: StateFlow<List<Calc.Template>> = entries.map { Calc.templates(it, LocalDate.now(), income = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, currentMonth, bookkeeping, accountRows) { e, c, _, b, a ->
-        Calc.forecast(e, c, LocalDate.now(), b.first, b.second, a)
+    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, today, bookkeeping, accountRows) { e, c, day, b, a ->
+        Calc.forecast(e, c, day, b.first, b.second, a)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(emptyList(), emptyList(), LocalDate.now()))
 
     // ---- moving where a month starts and ends ------------------------------------------------------------------
