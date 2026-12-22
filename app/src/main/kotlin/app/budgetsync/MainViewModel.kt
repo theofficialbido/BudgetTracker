@@ -943,15 +943,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     INCOME -> "Income confirmed"
                     else -> "Expense confirmed"
                 },
-                undo = { undoReviewConfirm(ids, keys) },
+                undo = { undoReviewConfirm(ids, keys, newLinks) },
             )
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
-    /** Takes back a confirm: removes the entries it created and re-opens the items as PENDING, in one transaction. */
-    private fun undoReviewConfirm(entryIds: List<String>, pendingKeys: List<String>) {
+    /** Takes back a confirm: forgets the card [links] it taught, removes the entries it created and re-opens the items as PENDING. */
+    private fun undoReviewConfirm(entryIds: List<String>, pendingKeys: List<String>, links: List<Pair<String, String>>) {
+        links.forEach { (ref, account) -> if (prefs.accountForCard(ref).equals(account, ignoreCase = true)) setCardAccount(ref, null) }
         viewModelScope.launch {
             db.withTransaction {
                 entryIds.forEach { db.expenseDao().delete(it) }
