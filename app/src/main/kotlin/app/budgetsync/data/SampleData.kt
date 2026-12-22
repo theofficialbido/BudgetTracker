@@ -123,11 +123,11 @@ object SampleData {
         return Built(accounts, out, PLANS.map { PlanOverride(it.key, it.value) }, pending)
     }
 
-    /** Sample data may only be loaded into an empty app: no entries, waiting items or budgets, and only the starting accounts untouched. */
+    /** Sample data may only be loaded into an empty app: no entries, waiting items, debts or budgets, and only the starting accounts untouched. */
     suspend fun canLoad(db: AppDatabase): Boolean {
         val starting = setOf(Accounts.MAIN.lowercase(), Accounts.CASH.lowercase())
         return db.expenseDao().allNow().isEmpty() && db.pendingSmsDao().pendingNow().isEmpty() && db.planDao().allNow().isEmpty() &&
-            db.customCategoryDao().allNow().isEmpty() &&
+            db.customCategoryDao().allNow().isEmpty() && db.debtDao().allNow().isEmpty() &&
             db.accountDao().allNow().all { it.name.lowercase() in starting && it.openingBalance == 0.0 }
     }
 
