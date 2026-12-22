@@ -182,7 +182,7 @@ internal fun MonthReportCard(report: MonthReport, modifier: Modifier = Modifier,
                 Text("Over plan", style = MaterialTheme.typography.labelMedium, color = statusColor("OVER"))
                 report.overPlan.forEach { o ->
                     Text(
-                        "${o.name}: ${money(o.actual)} of ${money(o.planned)} (${money(o.actual - o.planned)} over)",
+                        "${o.name}: ${money(o.actual)} of ${money(o.planned)} (${if (o.actual > o.planned) "${money(o.actual - o.planned)} over" else "all used"})",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
