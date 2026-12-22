@@ -374,6 +374,13 @@ private fun SettleSheet(vm: MainViewModel, s: DebtSheet.Settle, onDismiss: () ->
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (value != null && value > s.amount + Debts.CENT) {
+            val extra = moneyPrecise(Debts.cents(value - s.amount))
+            Text(
+                "$extra EGP more than owed. " + if (s.toMe) "You will owe ${s.person} that much." else "${s.person} will owe you that much.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         FieldLabel(if (s.toMe) "Received in" else "Paid from")
         AccountOrNone(account) { account = it }
         FieldLabel("Date")
