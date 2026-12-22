@@ -497,9 +497,9 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
                     )
                 }
                 f.projectedTotal?.let { projected ->
-                    val over = projected > f.plannedTotal
+                    val over = f.plannedTotal > 0 && projected > f.plannedTotal
                     Text(
-                        "At this pace: ${money(projected)} of ${money(f.plannedTotal)} planned",
+                        "At this pace: ${money(projected)} " + if (f.plannedTotal > 0) "of ${money(f.plannedTotal)} planned" else "this month",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (over) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -615,7 +615,7 @@ private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, reor
                 Column(Modifier.weight(1f)) {
                     Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${money(t.actual)} of ${money(t.planned)} EGP",
+                        if (t.planned > 0) "${money(t.actual)} of ${money(t.planned)} EGP" else "${money(t.actual)} EGP · no plan",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     )
                 }

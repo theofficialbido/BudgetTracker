@@ -157,10 +157,10 @@ internal fun MonthReportCard(report: MonthReport, modifier: Modifier = Modifier,
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Spent ${money(report.spent)} of ${money(report.planned)} EGP planned",
+                    if (report.planned > 0) "Spent ${money(report.spent)} of ${money(report.planned)} EGP planned" else "Spent ${money(report.spent)} EGP",
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
                 )
-                Text(report.status, style = MaterialTheme.typography.labelLarge, color = statusColor(report.status))
+                if (report.planned > 0) Text(report.status, style = MaterialTheme.typography.labelLarge, color = statusColor(report.status))
             }
             HistoryStat("Income", "${money(report.income)} EGP", incomeColor())
             HistoryStat(
