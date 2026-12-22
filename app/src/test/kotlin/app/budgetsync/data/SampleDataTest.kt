@@ -1,6 +1,7 @@
 package app.budgetsync.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -23,6 +24,23 @@ class SampleDataTest {
         val total = Calc.totalBalance(entries, b.accounts, today)
         assertTrue("left to spend $total", total > 50_000)
         Calc.balances(entries, b.accounts, today).forEach { assertTrue("${it.name} ${it.balance}", it.balance > 0) }
+    }
+
+    @Test fun entriesConfirmedFromSampleItemsAreSampleData() {
+        val b = SampleData.build(LocalDate.of(2026, 3, 18))
+        assertTrue(b.pending.all { SampleData.entryId(it.key).startsWith(SampleData.ID_PREFIX) })
+        assertFalse(SampleData.entryId("QNB|1760000000000|42").startsWith(SampleData.ID_PREFIX))
+    }
+
+    @Test fun sampleBalancesAreRecognisedUnderANewName() {
+        val b = SampleData.build(LocalDate.of(2026, 3, 18))
+        val day = b.accounts.first().openingDay
+        assertTrue(b.accounts.all { SampleData.hasSampleOpening(it, "") })
+        assertTrue(b.accounts.all { SampleData.hasSampleOpening(it.copy(name = "My bank"), day) })
+        // a balance or a day of the user's own is left alone
+        assertFalse(SampleData.hasSampleOpening(b.accounts[0].copy(openingBalance = 900.0), day))
+        assertFalse(SampleData.hasSampleOpening(b.accounts[0].copy(name = "My bank", openingDay = "2026-03-10"), day))
+        assertFalse(SampleData.hasSampleOpening(b.accounts[0].copy(name = "My bank"), ""))
     }
 
     @Test fun midMonth() = check(LocalDate.of(2026, 3, 18))

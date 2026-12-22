@@ -890,7 +890,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val date = Instant.ofEpochMilli(c.p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
             c to Expense(
-                date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
+                id = SampleData.entryId(c.p.key), date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
                 account = c.account, toAccount = if (transfer) c.toAccount else null, place = c.p.merchant,
                 source = when {
                     c.p.isMissing -> Expense.SOURCE_MANUAL      // a forgotten expense you are entering now
@@ -907,7 +907,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ref = c.p.cardRef.trim()
             // a transfer card may carry either side's number, so only plain spending and income teach a link
             val account = if (e.category == TRANSFER) null else c.account
-            if (ref.isEmpty() || account == null || prefs.accountForCard(ref) != null) null else ref to account
+            if (ref.isEmpty() || account == null || SampleData.isSample(c.p.key) || prefs.accountForCard(ref) != null) null else ref to account
         }.distinctBy { it.first }
         if (newLinks.isNotEmpty()) {
             newLinks.forEach { (ref, account) -> prefs.setCardAccount(ref, account) }
