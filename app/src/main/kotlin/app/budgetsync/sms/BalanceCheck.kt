@@ -85,6 +85,14 @@ object BalanceCheck {
         return sum
     }
 
+    /**
+     * Whether money of an unknown amount has left [account]: a Telda card still waiting for its amount. A gap may be exactly
+     * that, so it is not reported as missing until the amount is typed in (or the card dismissed) and the next balance arrives.
+     */
+    fun hasUnknownSpending(account: String, pending: List<PendingSms>): Boolean = pending.any {
+        it.status == PendingSms.PENDING && it.needsAmount && it.account?.trim().equals(account.trim(), ignoreCase = true)
+    }
+
     /** One payment typed in by hand: its entries, its day and how much it moved the account, in piastres. */
     private data class Typed(val ids: List<String>, val day: LocalDate, val moved: Long)
 

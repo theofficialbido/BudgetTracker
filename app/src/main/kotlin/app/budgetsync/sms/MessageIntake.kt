@@ -108,7 +108,7 @@ object MessageIntake {
                         )
                     }
                 }
-                is BalanceCheck.Result.Missing -> {
+                is BalanceCheck.Result.Missing -> if (!BalanceCheck.hasUnknownSpending(account, waiting)) {
                     val open = missing.firstOrNull()
                     if (open != null) {
                         dao.update(open.copy(amount = (cents(open.amount) + cents(r.amount)) / 100.0, bankBalance = bank, receivedAt = at))

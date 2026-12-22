@@ -75,6 +75,12 @@ class BalanceCheckTest {
         assertEquals(BalanceCheck.Result.Same, BalanceCheck.compare(900.0, expected))
     }
 
+    @Test fun aCardWaitingForItsAmountMayBeTheGap() {
+        assertTrue(BalanceCheck.hasUnknownSpending("Telda", listOf(card("a", 0.0, "telda"))))
+        assertFalse(BalanceCheck.hasUnknownSpending("Main account", listOf(card("a", 0.0, "Telda"))))
+        assertFalse(BalanceCheck.hasUnknownSpending("Telda", listOf(card("a", 50.0, "Telda"), card("b", 0.0, "Telda", status = PendingSms.DISMISSED))))
+    }
+
     @Test fun waitingEffectFollowsEachKindOfCard() {
         val expense = saved("e1", 70.0, "Main account", source = Expense.SOURCE_SMS)
         val pending = listOf(
