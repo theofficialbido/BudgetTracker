@@ -35,10 +35,12 @@ object MessageIntake {
     /**
      * [sender] names the item (SMS sender, or "Telda"); [logSender] is what the training log keeps as the sender. [key] is the
      * new item's id. [senderAccount] is the sender's account, if known; a linked card or account number in the message wins over it.
+     * [notificationStart] is how the keys of items from this same Android notification start: a transfer without an amount reads
+     * the same every time, so only a repost of its own notification is the same message.
      */
     suspend fun take(
         context: Context, source: String, sender: String, logSender: String, key: String, text: String, at: Long, hash: Int,
-        verdict: SmsParser.Verdict, senderAccount: String?, channel: String = "",
+        verdict: SmsParser.Verdict, senderAccount: String?, channel: String = "", notificationStart: String = "",
     ) {
         val parsed = verdict.parsed
         val account = parsed?.cardRef?.let { Prefs(context).accountForCard(it) } ?: Accounts.normalize(senderAccount)
@@ -59,8 +61,9 @@ object MessageIntake {
             kind = if (cashOut) PendingSms.KIND_TRANSFER else PendingSms.KIND_NORMAL,
             toAccount = if (cashOut) cash else null, cardRef = parsed.cardRef,
         )
-        val fresh = dao.insertIfNew(item)
-        val stored = if (fresh) item else dao.findSame(sender, hash, at)
+        val keyStart = if (item.needsAmount) notificationStart else ""
+        val fresh = dao.insertIfNew(item, keyStart)
+        val stored = if (fresh) item else dao.findSame(sender, hash, at, keyStart)
         TrainingLog.record(context, source, logSender, text, at, hash, verdict, stored, channel)
         if (fresh && !cashOut && !item.needsAmount) pairTransfer(context, item)
         if (fresh && parsed.balance != null) runCatching { checkBalance(context, account, parsed.balance, at) }
