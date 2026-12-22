@@ -108,6 +108,7 @@ import app.budgetsync.data.Entry
 import app.budgetsync.data.MerchantName
 import app.budgetsync.data.MonthSummary
 import java.time.LocalDate
+import kotlin.math.floor
 
 /** Side margin for everything below the banner, which itself runs edge to edge. */
 private val Side = Modifier.padding(horizontal = Spacing.screen)
@@ -487,8 +488,9 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
                 } else {
                     Text(
                         buildAnnotatedString {
+                            // rounded down, as in BaseCamp: never suggest more than there is
                             append("About ")
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(money(f.safePerDay)) }
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(money(floor(f.safePerDay))) }
                             append(" EGP a day")
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal),
