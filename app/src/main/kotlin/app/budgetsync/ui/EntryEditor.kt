@@ -170,12 +170,15 @@ fun EntryEditor(vm: MainViewModel, entry: Entry, categories: List<String>, onDis
     }
 
     if (confirmDelete) {
+        val debts by vm.debts.collectAsState()
+        val debt = debts.firstOrNull { it.entryId == entry.key }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this entry?") },
             text = {
                 Text(
-                    "${entry.description.ifBlank { entry.category }}, ${moneyPrecise(entry.amount)} EGP. It is removed completely.",
+                    "${entry.description.ifBlank { entry.category }}, ${moneyPrecise(entry.amount)} EGP. It is removed completely." +
+                        if (debt != null) " The debt with ${debt.person} that goes with it is deleted too." else "",
                 )
             },
             confirmButton = {
