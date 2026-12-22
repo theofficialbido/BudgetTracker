@@ -158,7 +158,7 @@ fun DebtsScreen(vm: MainViewModel) {
 private fun DebtTotal(label: String, amount: Double, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, color = OnBannerMuted, style = MaterialTheme.typography.bodySmall)
-        Text("${money(kotlin.math.abs(amount))} EGP", color = OnBanner, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        FitText("${moneyPrecise(kotlin.math.abs(amount))} EGP", color = OnBanner, style = MaterialTheme.typography.headlineSmall)
     }
 }
 
