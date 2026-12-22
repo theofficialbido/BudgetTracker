@@ -1,5 +1,6 @@
 package app.budgetsync.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -139,6 +140,7 @@ fun HomeScreen(
 
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var fabOpen by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = fabOpen) { fabOpen = false }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var addingCategory by remember { mutableStateOf(false) }
     // Category cards: the order shown follows the saved one; a drag reorders it live and saves on drop.

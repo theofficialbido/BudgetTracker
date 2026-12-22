@@ -1,5 +1,6 @@
 package app.budgetsync.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -139,6 +140,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
 
     val chosen = pending.filter { it.key in selected && !it.isReversal }
     val selecting = chosen.isNotEmpty()
+    BackHandler(enabled = selecting) { selected = emptySet() }
     fun confirmable(list: List<PendingSms>): List<ReviewConfirm> =
         list.filter { ReviewLogic.quickConfirmable(it, savedIds) }.mapNotNull { ReviewLogic.toConfirm(it, draftOf(it)) }
 
