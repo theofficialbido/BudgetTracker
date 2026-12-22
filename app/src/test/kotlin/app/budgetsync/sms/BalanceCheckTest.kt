@@ -1,5 +1,6 @@
 package app.budgetsync.sms
 
+import app.budgetsync.data.Calc
 import app.budgetsync.data.Expense
 import app.budgetsync.data.PendingSms
 import org.junit.Assert.assertEquals
@@ -102,5 +103,36 @@ class BalanceCheckTest {
         // one typed-in entry covers only one waiting message
         val two = listOf(card("a", 100.0, "Main account"), card("b", 100.0, "Main account"))
         assertEquals(-100.0, BalanceCheck.waitingEffect("Main account", two, listOf(saved("m", 100.0, "Main account")), zone), 0.001)
+    }
+
+    private fun typedMove(id: String, amount: Double, from: String?, to: String?, createdAt: Long = 0) =
+        Expense(id, day.toString(), Calc.TRANSFER, "", amount, createdAt = createdAt, account = from, toAccount = to)
+
+    private fun effect(pending: List<PendingSms>, vararg typed: Expense) = BalanceCheck.waitingEffect("Main account", pending, typed.toList(), zone)
+
+    @Test fun aSplitTypedInByHandIsTheOnePaymentTheBankSaw() {
+        val paid = listOf(card("a", 300.0, "Main account"))
+        val mine = saved("mine", 150.0, "Main account").copy(createdAt = 1_000)
+        assertEquals(0.0, effect(paid, mine, typedMove("f", 150.0, "Main account", null, 1_005)), 0.001)
+        assertEquals(0.0, effect(paid, mine.copy(amount = 100.0), typedMove("f", 100.0, "Main account", null, 1_005), typedMove("g", 100.0, "Main account", null, 1_010)), 0.001)
+        // entries made at different times, or with no friend's share among them, are separate payments
+        assertEquals(-300.0, effect(paid, mine, typedMove("f", 150.0, "Main account", null, 60_000)), 0.001)
+        assertEquals(-300.0, effect(paid, mine, saved("other", 150.0, "Main account").copy(createdAt = 1_005)), 0.001)
+        // a payment of only one share is not the split
+        assertEquals(-150.0, effect(listOf(card("b", 150.0, "Main account")), mine, typedMove("f", 150.0, "Main account", null, 1_005)), 0.001)
+    }
+
+    @Test fun loansPaybacksAndTransfersTypedInByHandAreNotCountedTwice() {
+        val out = listOf(card("a", 500.0, "Main account"))
+        val back = listOf(card("a", 500.0, "Main account", incoming = true))
+        assertEquals(0.0, effect(out, typedMove("lent", 500.0, "Main account", null)), 0.001)
+        assertEquals(0.0, effect(out, typedMove("own", 500.0, "Main account", "Savings")), 0.001)
+        assertEquals(0.0, effect(back, typedMove("paidBack", 500.0, null, "Main account")), 0.001)
+        // the wrong direction is something else
+        assertEquals(500.0, effect(back, typedMove("lent", 500.0, "Main account", null)), 0.001)
+        // a cash withdrawal typed in before the bank's message
+        val atm = listOf(card("a", 200.0, "Main account", kind = PendingSms.KIND_TRANSFER, toAccount = "Cash"))
+        assertEquals(0.0, effect(atm, typedMove("cash", 200.0, "Main account", "Cash")), 0.001)
+        assertEquals(-200.0, effect(atm), 0.001)
     }
 }
