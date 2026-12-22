@@ -2,6 +2,7 @@ package app.budgetsync.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,6 +60,12 @@ class AccountLookKindsTest {
         assertEquals("accountPhotoVersion.Savings", AccountLooks.photoVersionKey("Savings"))
         assertEquals("SampleCard.png", AccountLooks.photoFileName("Sample Card"))
         assertFalse(AccountLooks.photoFileName("../x").contains("/"))
+    }
+
+    @Test fun twoAccountsNeverShareAPhotoFile() {
+        assertNotNull(Accounts.nameError("Card1", listOf("Card 1", "Cash")))
+        assertNull(Accounts.nameError("Card1", listOf("Card 1", "Cash"), except = "Card 1"))
+        assertNull(Accounts.nameError("Card 2", listOf("Card 1", "Cash")))
     }
 
     private val apps = listOf(
