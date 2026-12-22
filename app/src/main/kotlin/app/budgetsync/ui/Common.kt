@@ -138,7 +138,7 @@ private fun CategoryDialog(
                     CategoryEmoji.CHOICES.forEach { choice ->
                         val selected = choice == emoji
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape)
+                            Modifier.size(48.dp).clip(CircleShape)
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
                                 .selectable(selected) { emoji = if (selected) "" else choice },
                             contentAlignment = Alignment.Center,
