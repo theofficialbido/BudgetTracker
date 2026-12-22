@@ -261,12 +261,14 @@ object Themes {
         neutral: Boolean = false, amoled: Boolean = false,
     ): ThemeSpec {
         val hsl = toHsl(accent)
-        val h = hsl[0]; val s = max(hsl[1], 0.25f)
-        val tint = if (neutral) 0.05f else 0.20f
+        // A grey accent stays grey: forcing saturation here turned #4E4E4E into a reddish banner and pink surfaces.
+        val achromatic = hsl[1] < 0.08f
+        val h = hsl[0]; val s = if (achromatic) 0f else max(hsl[1], 0.25f)
+        val tint = if (achromatic) 0f else if (neutral) 0.05f else 0.20f
         val start = readableBannerStop(if (bannerStart != 0) bannerStart else toneOf(h, s, 38.0))
         val end = readableBannerStop(if (bannerEnd != 0) bannerEnd else toneOf(h + 18f, s, 26.0))
         val h2 = if (toHsl(end)[1] < 0.12f) h else hue(end)
-        val s2 = max(toHsl(end)[1], 0.25f)
+        val s2 = if (achromatic && toHsl(end)[1] < 0.12f) 0f else max(toHsl(end)[1], 0.25f)
 
         val lBackground = toneOf(h, tint, 97.2)
         val lLow = toneOf(h, tint, 96.5); val lCont = toneOf(h, tint, 95.0)

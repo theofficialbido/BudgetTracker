@@ -88,6 +88,13 @@ class ThemesTest {
         assertTrue(Themes.luminance(m.dark.surface) < 0.005)
     }
 
+    @Test fun aGreyCustomAccentGivesAGreyBannerAndSurfaces() {
+        val t = Themes.custom(0xFF4E4E4E.toInt())
+        listOf(t.bannerStart, t.bannerEnd, t.light.background, t.light.surfaceContainerHighest, t.dark.background, t.dark.surface).forEach {
+            assertTrue("${hex(it)} should be grey", Themes.toHsl(it)[1] < 0.05f)
+        }
+    }
+
     @Test fun customThemesAreReadableForEverySwatchAndHue() {
         assertEquals(16, Themes.SWATCHES.size)
         val accents = Themes.SWATCHES + (0 until 360 step 15).flatMap { h ->
