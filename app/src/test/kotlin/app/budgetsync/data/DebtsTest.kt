@@ -37,6 +37,9 @@ class DebtsTest {
         assertEquals(listOf(33.34, 33.33, 33.33), odd)
         assertEquals(100.0, odd.sum(), 0.0001)
         assertEquals(emptyList<Double>(), Debts.equalShares(100.0, 0))
+        // 64.10 * 100 is a hair under 6410 as a double
+        assertEquals(listOf(32.05, 32.05), Debts.equalShares(64.10, 2))
+        assertEquals(listOf(0.29, 0.29), Debts.equalShares(0.58, 2))
     }
 
     @Test fun splitSharesTheRestEquallyAfterFixedShares() {

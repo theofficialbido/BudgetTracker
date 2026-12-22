@@ -81,7 +81,7 @@ object Debts {
      */
     fun equalShares(total: Double, people: Int): List<Double> {
         if (people <= 0) return emptyList()
-        val each = Math.floor(total * 100 / people) / 100
+        val each = Math.floorDiv(Math.round(total * 100), people.toLong()) / 100.0
         val rest = cents(total - each * (people - 1))
         return listOf(rest) + List(people - 1) { each }
     }
