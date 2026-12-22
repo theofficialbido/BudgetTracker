@@ -198,7 +198,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = Spacing.fabClearance + LocalTabBarPadding.current),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, balances.size, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
                 item(key = "accounts") { AccountsRow(balances, onAccount, onSetUp = onSettings, modifier = Side) }
 
                 // The bank said an account holds less than the app expected: an expense was probably never entered.
@@ -409,7 +409,7 @@ fun DayHeader(label: String, modifier: Modifier = Modifier) {
  * with money in, money out and the days left.
  */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: Double, balancesSet: Boolean, onSettings: () -> Unit, onMonthDates: () -> Unit) {
+private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: Double, accounts: Int, balancesSet: Boolean, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
         title = monthLabel(summary.month),
         actions = {
@@ -433,7 +433,7 @@ private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: 
             )
         }
         Text(
-            if (balancesSet) "From your 4 accounts" else "From your accounts · set starting balances",
+            if (balancesSet) (if (accounts == 1) "From your account" else "From your $accounts accounts") else "From your accounts · set starting balances",
             color = OnBannerMuted, style = MaterialTheme.typography.bodySmall,
         )
 
