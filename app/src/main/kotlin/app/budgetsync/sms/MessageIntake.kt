@@ -5,6 +5,7 @@ import app.budgetsync.data.Accounts
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
 import app.budgetsync.data.Calc
+import app.budgetsync.data.Debts
 import app.budgetsync.data.PendingSms
 import app.budgetsync.data.Prefs
 import app.budgetsync.data.TrainingLog
@@ -168,7 +169,8 @@ object MessageIntake {
             return
         }
         val recent = dao.since(at - ReversalMatch.WINDOW_DAYS * DAY_MS)
-        when (val m = ReversalMatch.find(parsed.amount, sender, account, parsed.merchant, at, recent, db.expenseDao().allNow())) {
+        val paidByFriends = db.debtDao().allNow().filter { it.kind == Debts.MY_SHARE }.mapNotNull { it.entryId }.toSet()
+        when (val m = ReversalMatch.find(parsed.amount, sender, account, parsed.merchant, at, recent, db.expenseDao().allNow(), exclude = paidByFriends)) {
             is ReversalMatch.Result.Waiting -> {
                 dao.setStatus(m.item.key, PendingSms.DISMISSED)
                 TrainingLog.record(context, source, logSender, text, at, hash, verdict, marker, channel)

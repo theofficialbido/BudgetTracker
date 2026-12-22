@@ -107,6 +107,13 @@ class MatchingTest {
         assertEquals(ReversalMatch.Result.None, of(item("w", 200.0, day, sender = "HSBC", account = CARD), emptyList()))
     }
 
+    @Test fun aShareAFriendPaidIsNeverReversed() {
+        val expenses = listOf(expense("friend", 80.0, "2026-11-29"), expense("mine", 80.0, "2026-11-20", account = MAIN))
+        fun of(list: List<Expense>) = ReversalMatch.find(80.0, "QNB", null, "", now, emptyList(), list, zone, exclude = setOf("friend"))
+        assertEquals("mine", (of(expenses) as ReversalMatch.Result.Saved).expense.id)
+        assertEquals(ReversalMatch.Result.None, of(expenses.take(1)))
+    }
+
     @Test fun anExpenseAlreadyAskedAboutIsLeftToThatCard() {
         val card = item("card", 80.0, day, kind = PendingSms.KIND_REVERSAL).copy(matchedExpenseId = "e1")
         val r = reversal(80.0, listOf(card), listOf(expense("e1", 80.0, "2026-11-29"), expense("e2", 80.0, "2026-11-28")))

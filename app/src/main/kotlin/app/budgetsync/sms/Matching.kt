@@ -29,7 +29,8 @@ private fun dayOf(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms).
  * be another account's) with the same amount from the last [WINDOW_DAYS] days: same sender or account first, then same
  * merchant, then the newest. Or a saved expense (not income or a transfer) with the same amount dated in the same window,
  * preferring the same account, then the same place, then the newest. The waiting item wins unless the saved expense fits
- * better, because it is dismissed without asking. Pure, so it is tested on the JVM.
+ * better, because it is dismissed without asking. Expenses in [exclude] are never matched: the shares of bills a friend paid,
+ * which no bank of yours can take back. Pure, so it is tested on the JVM.
  */
 object ReversalMatch {
     const val WINDOW_DAYS = 14L
@@ -44,7 +45,7 @@ object ReversalMatch {
 
     fun find(
         amount: Double, sender: String, account: String?, merchant: String, at: Long,
-        pending: List<PendingSms>, expenses: List<Expense>, zone: ZoneId = ZoneId.systemDefault(),
+        pending: List<PendingSms>, expenses: List<Expense>, zone: ZoneId = ZoneId.systemDefault(), exclude: Set<String> = emptySet(),
     ): Result {
         val since = at - WINDOW_DAYS * DAY_MS
         val target = cents(amount)
@@ -72,7 +73,7 @@ object ReversalMatch {
         val saved = expenses
             .filter { e ->
                 val d = runCatching { LocalDate.parse(e.date) }.getOrNull()
-                isSpending(e) && cents(e.amount) == target && e.id !in claimed && d != null && !d.isBefore(first) && !d.isAfter(day)
+                isSpending(e) && cents(e.amount) == target && e.id !in claimed && e.id !in exclude && d != null && !d.isBefore(first) && !d.isAfter(day)
             }
             .sortedWith(
                 compareByDescending<Expense> { sameAccount(it) }

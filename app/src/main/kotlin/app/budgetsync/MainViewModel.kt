@@ -958,8 +958,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyReversal(p: PendingSms) {
         val id = p.matchedExpenseId ?: return dismissPending(p)
         viewModelScope.launch {
-            db.expenseDao().delete(id)
-            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            db.withTransaction {
+                db.expenseDao().delete(id)
+                db.debtDao().deleteForEntry(id)
+                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            }
             runCatching { TrainingLog.outcome(getApplication(), p.key, app.budgetsync.sms.MessageIntake.REVERSED, p.amount, "", "") }
             say("Expense deleted")
             refreshWidget()
