@@ -126,6 +126,19 @@ object Debts {
         return people.firstOrNull { key(it) == key(to) && key(it) != key(from) }
     }
 
+    /**
+     * [text] with [from]'s new name [to], when it is one the app wrote for a debt's transfer ("Lent to Sam", "Sam's share ·
+     * Dinner"). Anything the user typed is left alone.
+     */
+    fun renamedDescription(text: String, from: String, to: String): String = when {
+        text == "Lent to $from" -> "Lent to $to"
+        text == "Borrowed from $from" -> "Borrowed from $to"
+        text == "$from paid back" -> "$to paid back"
+        text == "Paid back $from" -> "Paid back $to"
+        text.startsWith("$from's share · ") -> "$to's share · " + text.removePrefix("$from's share · ")
+        else -> text
+    }
+
     /** What a row was, for the list on a person's page: "You lent", "Their share of Dinner" and so on. */
     fun label(d: Debt): String {
         val note = d.note.trim()

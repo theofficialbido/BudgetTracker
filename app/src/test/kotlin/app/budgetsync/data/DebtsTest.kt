@@ -32,6 +32,15 @@ class DebtsTest {
         assertNull(Debts.mergesWith("Sample A", "Sample C", people))
     }
 
+    @Test fun aRenameFollowsIntoTheDescriptionsTheAppWrote() {
+        fun r(text: String) = Debts.renamedDescription(text, "Sam", "Sara")
+        assertEquals(
+            listOf("Lent to Sara", "Borrowed from Sara", "Sara paid back", "Paid back Sara", "Sara's share · Dinner with Sam"),
+            listOf("Lent to Sam", "Borrowed from Sam", "Sam paid back", "Paid back Sam", "Sam's share · Dinner with Sam").map(::r),
+        )
+        assertEquals("Lent to Sam for the bus", r("Lent to Sam for the bus"))
+    }
+
     @Test fun totalsSplitOwedToYouFromWhatYouOwe() {
         val (owed, owe) = Debts.totals(listOf(d("A", 400.0), d("B", 100.0), d("C", -75.5)))
         assertEquals(500.0, owed, 0.001)

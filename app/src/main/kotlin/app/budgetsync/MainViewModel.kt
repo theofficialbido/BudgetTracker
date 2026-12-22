@@ -536,7 +536,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             db.withTransaction {
                 val ids = db.debtDao().allNow().filter { it.person.equals(from, ignoreCase = true) }.mapNotNull { it.entryId }.toSet()
                 db.debtDao().renamePerson(from, to.trim())
-                ids.forEach { id -> db.expenseDao().get(id)?.let { e -> if (e.place.equals(from, true)) db.expenseDao().insert(e.copy(place = to.trim())) } }
+                ids.forEach { id -> db.expenseDao().get(id)?.let { e ->
+                    if (e.place.equals(from, true)) db.expenseDao().insert(
+                        e.copy(place = to.trim(), description = app.budgetsync.data.Debts.renamedDescription(e.description, e.place, to.trim())),
+                    )
+                } }
             }
         }
         return null
