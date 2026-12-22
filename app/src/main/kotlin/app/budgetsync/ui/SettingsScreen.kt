@@ -622,7 +622,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = { confirmSample = false; if (sampleLoaded) vm.clearSampleData() else vm.loadSampleData() }) {
-                    Text(if (sampleLoaded) "Clear" else "Load")
+                    Text(if (sampleLoaded) "Clear" else "Load", color = if (sampleLoaded) MaterialTheme.colorScheme.error else Color.Unspecified)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmSample = false }) { Text("Cancel") } },
@@ -1049,7 +1049,7 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear the message log?") },
             text = { Text("All $trainingCount kept messages are deleted from this phone. Export first if you still need them.") },
-            confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear") } },
+            confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
@@ -1333,7 +1333,7 @@ private fun AccountEditSheet(
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch { vm.deleteAccount(s.name).let { e -> if (e == null) onDismiss() else deleteError = e } }
-                }) { Text("Remove") }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
