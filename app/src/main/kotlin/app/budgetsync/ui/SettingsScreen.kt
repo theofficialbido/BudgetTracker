@@ -1063,6 +1063,7 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
 private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
     val settings by vm.accountSettings.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
+    val lastEdited = remember { arrayOfNulls<AccountSetting>(1) }
     var editingLook by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     val hub = Accounts.hubOf(settings)
@@ -1223,11 +1224,13 @@ private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
         AccountLookSheet(name, balance = null, onSave = { vm.setAccountLook(name, it) }, onDismiss = { editingLook = null })
     }
     editing?.let { name ->
-        val s = settings.firstOrNull { it.name == name }
+        // Just after a rename the list still has the old name; keep the sheet open on what it showed until it catches up.
+        val s = settings.firstOrNull { it.name == name } ?: lastEdited[0]
+        lastEdited[0] = s
         if (s == null) editing = null
         else AccountEditSheet(
             vm, s, isHub = s.name == Accounts.hubOf(settings), index = settings.indexOf(s), count = settings.size, categories = categories,
-            onRenamed = { editing = it }, onDismiss = { editing = null },
+            onRenamed = { editing = it }, onDismiss = { editing = null; lastEdited[0] = null },
         )
     }
     if (adding) {
