@@ -253,7 +253,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                 Text(
                     if (action == BulkAction.CONFIRM) {
                         ReviewLogic.summary(items) + "." +
-                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid or missing amount, needs a transfer check, or a missing expense to explain)." else "") +
+                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (no account chosen, invalid or missing amount, needs a transfer check, or a missing expense to explain)." else "") +
                             "\n\nReversal cards are never included. You can undo afterwards."
                     } else {
                         "Nothing is saved for these messages. Reversal cards stay in the list. You can undo afterwards."
