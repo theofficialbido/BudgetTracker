@@ -926,7 +926,10 @@ private fun SendersSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text("Refresh")
             }
         }
-        val shown = (found + senders.filter { s -> found.none { SmsInboxScanner.sameSender(it, s) } }).take(60)
+        // the 60 most frequent, and always the ones ticked now or when the sheet opened (so one can be ticked again)
+        val tickedAtFirst = remember { senders }
+        val shown = (found + senders.filter { s -> found.none { SmsInboxScanner.sameSender(it, s) } })
+            .filterIndexed { i, s -> i < 60 || (senders + tickedAtFirst).any { SmsInboxScanner.sameSender(it, s) } }
         if (shown.isEmpty()) {
             Text("No senders found in the inbox yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
