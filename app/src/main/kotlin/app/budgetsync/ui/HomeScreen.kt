@@ -106,7 +106,6 @@ import app.budgetsync.data.CategorySummary
 import app.budgetsync.data.Entry
 import app.budgetsync.data.MerchantName
 import app.budgetsync.data.MonthSummary
-import app.budgetsync.data.UpdateCheck
 import java.time.LocalDate
 
 /** Side margin for everything below the banner, which itself runs edge to edge. */
@@ -132,7 +131,7 @@ fun HomeScreen(
     val templates by vm.expenseTemplates.collectAsState()
     val allEntries by vm.entries.collectAsState()
     val pending by vm.pending.collectAsState()
-    val update by vm.update.collectAsState()
+    val update by vm.updateNotice.collectAsState()
     val sampleLoaded by vm.sampleLoaded.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
     val balances by vm.balances.collectAsState()
@@ -226,11 +225,11 @@ fun HomeScreen(
                     }
                 }
 
-                (update as? UpdateCheck.Available)?.let { available ->
+                update?.let { available ->
                     item(key = "update") {
                         NoticeRow(
                             Icons.Rounded.SystemUpdate, MaterialTheme.colorScheme.secondary,
-                            title = "Update available (${available.info.versionName})",
+                            title = "Update available (${available.versionName})",
                             subtitle = "Your data is kept. Tap to install.",
                             onClick = onSettings, modifier = Side,
                         )

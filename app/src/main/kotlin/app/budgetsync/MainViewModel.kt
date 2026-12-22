@@ -215,6 +215,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         (u as? UpdateCheck.Available)?.info?.takeIf { it.versionName != skipped && !later }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The new version to mention on Home: found and not skipped. Later keeps it there. */
+    val updateNotice: StateFlow<UpdateInfo?> = combine(_update, _updateSkipped) { u, skipped ->
+        (u as? UpdateCheck.Available)?.info?.takeIf { it.versionName != skipped }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Asks the chosen source (Settings, Updates) whether it has a newer build of this app. */
     fun checkForUpdate() {
         viewModelScope.launch { checkForUpdateNow(force = true) }
