@@ -141,7 +141,7 @@ fun DebtsScreen(vm: MainViewModel) {
         val p = people.firstOrNull { it.person.equals(name, ignoreCase = true) }
         if (p == null) openPerson = null
         else PersonSheet(
-            vm, p,
+            vm, p, known,
             onSettle = { sheet = DebtSheet.Settle(p.person, toMe = p.owesYou, amount = kotlin.math.abs(p.net)) },
             onLoan = { lent -> sheet = DebtSheet.Loan(lent, p.person) },
             onDismiss = { openPerson = null },
@@ -209,7 +209,7 @@ private fun Initial(name: String) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PersonSheet(
-    vm: MainViewModel, p: PersonBalance, onSettle: () -> Unit, onLoan: (Boolean) -> Unit, onDismiss: () -> Unit,
+    vm: MainViewModel, p: PersonBalance, known: List<String>, onSettle: () -> Unit, onLoan: (Boolean) -> Unit, onDismiss: () -> Unit,
 ) {
     var deleting by remember { mutableStateOf<Debt?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -288,6 +288,11 @@ private fun PersonSheet(
     if (renaming) {
         var name by remember { mutableStateOf(p.person) }
         var error by remember { mutableStateOf<String?>(null) }
+        var mergeWith by remember { mutableStateOf<String?>(null) }
+        fun rename(to: String) {
+            error = vm.renamePerson(p.person, to)
+            if (error == null) { renaming = false; onDismiss() }
+        }
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename ${p.person}") },
@@ -299,12 +304,21 @@ private fun PersonSheet(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    error = vm.renamePerson(p.person, name)
-                    if (error == null) { renaming = false; onDismiss() }
+                    mergeWith = Debts.mergesWith(p.person, name, known)
+                    if (mergeWith == null) rename(name)
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
+        mergeWith?.let { other ->
+            AlertDialog(
+                onDismissRequest = { mergeWith = null },
+                title = { Text("Merge with $other?") },
+                text = { Text("You already have debts with $other. Everything with ${p.person} is added to them as one balance. This can't be undone.") },
+                confirmButton = { TextButton(onClick = { mergeWith = null; rename(other) }) { Text("Merge", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { mergeWith = null }) { Text("Cancel") } },
+            )
+        }
     }
 }
 

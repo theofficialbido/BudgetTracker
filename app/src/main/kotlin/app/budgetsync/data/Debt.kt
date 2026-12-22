@@ -120,6 +120,12 @@ object Debts {
         }
     }
 
+    /** Another person in [people] whose name [to] is, whatever the case: renaming [from] to it would add the two together. */
+    fun mergesWith(from: String, to: String, people: List<String>): String? {
+        fun key(s: String) = s.trim().lowercase(Locale.ROOT)
+        return people.firstOrNull { key(it) == key(to) && key(it) != key(from) }
+    }
+
     /** What a row was, for the list on a person's page: "You lent", "Their share of Dinner" and so on. */
     fun label(d: Debt): String {
         val note = d.note.trim()

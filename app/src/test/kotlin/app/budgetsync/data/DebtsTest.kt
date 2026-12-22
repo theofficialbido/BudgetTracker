@@ -25,6 +25,13 @@ class DebtsTest {
         assertTrue(people[2].settled)
     }
 
+    @Test fun renamingToAnotherPersonsNameIsAMergeButNewCapitalsAreNot() {
+        val people = listOf("Sample A", "Sample B")
+        assertEquals("Sample B", Debts.mergesWith("Sample A", " sample b ", people))
+        assertNull(Debts.mergesWith("Sample A", "SAMPLE A", people))
+        assertNull(Debts.mergesWith("Sample A", "Sample C", people))
+    }
+
     @Test fun totalsSplitOwedToYouFromWhatYouOwe() {
         val (owed, owe) = Debts.totals(listOf(d("A", 400.0), d("B", 100.0), d("C", -75.5)))
         assertEquals(500.0, owed, 0.001)
