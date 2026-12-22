@@ -39,8 +39,8 @@ object BackupImport {
     /** A single zip entry may not unpack to more than this (guards against a zip bomb). */
     private const val MAX_ENTRY_BYTES = 1L shl 30
 
-    /** Settings that belong to this install, not to the backup: the pairing code, the sample data mark, update state and sync state. */
-    private val SKIPPED_KEYS = setOf("token", "sampleLoaded", "cachedState", "lastSyncOkMs", "lastSyncTryMs")
+    /** Settings that belong to this install, not to the backup: the pairing code, the sample data mark, sync state and whether notifications were asked for (Android's permission is per app). */
+    private val SKIPPED_KEYS = setOf("token", "sampleLoaded", "cachedState", "lastSyncOkMs", "lastSyncTryMs", "askedNotifications")
 
     /** What the manifest says about the backup. */
     data class Manifest(

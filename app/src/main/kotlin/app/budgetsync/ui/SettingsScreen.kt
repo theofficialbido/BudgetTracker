@@ -167,6 +167,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var canInstall by remember { mutableStateOf(Updater.canInstall(ctx)) }
     // Same for Notification access, which is given on Android's own settings page.
     var notificationAccess by remember { mutableStateOf(TeldaNotifications.hasAccess(ctx)) }
+    var smsAccess by remember { mutableStateOf(SmsInboxScanner.hasPermission(ctx)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -174,6 +175,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 canInstall = Updater.canInstall(ctx)
                 val had = notificationAccess
                 notificationAccess = TeldaNotifications.hasAccess(ctx)
+                smsAccess = SmsInboxScanner.hasPermission(ctx)
                 if (notificationAccess && !had) TeldaNotifications.rebind(ctx)
             }
         }
@@ -241,6 +243,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        smsAccess = SmsInboxScanner.hasPermission(ctx)
         if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true) else vm.setSmsEnabled(false)
     }
     LaunchedEffect(smsEnabled) { if (smsEnabled) vm.refreshSenders() }
@@ -298,6 +301,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             if (!on) vm.setSmsEnabled(false)
                             else if (SmsInboxScanner.hasPermission(ctx)) vm.setSmsEnabled(true)
                             else permission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                        }
+                        if (smsEnabled && !smsAccess) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.sm, bottom = Spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                                Text(
+                                    "SMS access is off, so bank messages can't be read yet.",
+                                    Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                )
+                                TextButton(onClick = {
+                                    permission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                                }) { Text("Allow") }
+                            }
                         }
                         if (smsEnabled) {
                             RowDivider()

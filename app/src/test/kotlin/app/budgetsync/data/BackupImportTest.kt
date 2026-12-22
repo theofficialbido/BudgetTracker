@@ -86,6 +86,7 @@ class BackupImportTest {
         assertEquals(setOf("host"), BackupImport.decodePrefs(json).keys)
         assertFalse(BackupImport.isImportableKey("token"))
         assertFalse(BackupImport.isImportableKey("updateFound"))
+        assertFalse(BackupImport.isImportableKey("askedNotifications"))
         assertTrue(BackupImport.isImportableKey("accountColor.QNB"))
     }
 
