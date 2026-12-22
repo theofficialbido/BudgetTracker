@@ -161,9 +161,9 @@ object Updater {
     // ---- BaseCamp (optional, on the local network) ----------------------------------------------------------------
 
     suspend fun checkBaseCamp(context: Context): UpdateCheck {
-        val client = BaseCampLink.connectedClient(context) ?: return UpdateCheck.Failed("BaseCamp not reachable on this network")
         val (installedCode, installedName) = installedVersion(context)
         return try {
+            val client = BaseCampLink.connectedClient(context) ?: return UpdateCheck.Failed("BaseCamp not reachable on this network")
             val (code, name) = withContext(Dispatchers.IO) { client.fetchVersion() }
             if (code > installedCode) UpdateCheck.Available(UpdateInfo(code, name, UpdateSource.BASECAMP))
             else UpdateCheck.UpToDate("$installedName (build $installedCode)")
