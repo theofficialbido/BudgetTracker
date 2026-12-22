@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -235,6 +236,7 @@ fun AddExpenseScreen(
                 DateChips(date, onDate = { date = it }, onPickOther = { picking = true })
             }
 
+            SnackbarHost(LocalSnackbar.current)
             SaveBar(
                 label = when (kind) {
                     AddKind.INCOME -> "Save income"

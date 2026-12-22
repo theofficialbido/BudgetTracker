@@ -78,7 +78,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -226,7 +225,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var confirmSample by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = LocalSnackbar.current
     var importPreview by remember { mutableStateOf<BackupImport.Preview?>(null) }
     var importing by remember { mutableStateOf(false) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -429,6 +431,12 @@ fun categoryIcon(category: String): ImageVector = when (category) {
     "Other" -> Icons.Rounded.MoreHoriz
     else -> Icons.Rounded.ShoppingBag
 }
+
+/**
+ * The app's one snackbar. MainActivity shows every [MainViewModel.messages] on it, so each screen only has to host it and a
+ * message (with its Undo) is still there after moving to another screen.
+ */
+val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 
 /** The emoji chosen for each category, by lower-case name. Provided once for the whole app. */
 val LocalCategoryEmojis = compositionLocalOf { emptyMap<String, String>() }

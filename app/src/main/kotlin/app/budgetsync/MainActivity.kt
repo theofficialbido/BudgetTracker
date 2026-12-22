@@ -18,6 +18,9 @@ import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -28,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.budgetsync.ui.AccountScreen
@@ -46,8 +50,10 @@ import app.budgetsync.ui.HomeScreen
 import app.budgetsync.ui.LocalAccountLooks
 import app.budgetsync.ui.LocalAccounts
 import app.budgetsync.ui.LocalCategoryEmojis
+import app.budgetsync.ui.LocalSnackbar
 import app.budgetsync.ui.ReviewScreen
 import app.budgetsync.ui.SettingsScreen
+import kotlinx.coroutines.launch
 
 enum class Screen { HOME, ADD, CATEGORY, HISTORY, REVIEW, SETTINGS, ACCOUNT, DEBTS }
 
@@ -128,8 +134,23 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
         if (openRequest != null) onHandled()
     }
 
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.messages.collect { m ->
+            launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar(
+                    m.text, actionLabel = if (m.undo != null) "Undo" else null,
+                    duration = if (m.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+                if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks, LocalAccounts provides accounts,
+        LocalSnackbar provides snackbar,
     ) {
         // Home, History and Debts are the three tabs; every other screen covers the whole window and goes back to Home.
         val tabbed = screen == Screen.HOME || screen == Screen.HISTORY || screen == Screen.DEBTS

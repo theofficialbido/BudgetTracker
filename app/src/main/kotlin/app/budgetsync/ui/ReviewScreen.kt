@@ -52,10 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Surface
@@ -63,7 +60,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -136,18 +132,8 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     var selected by remember { mutableStateOf(setOf<String>()) }
     var dialog by remember { mutableStateOf<Pair<BulkAction, Boolean>?>(null) } // action, applies to the selection
     var pickCategory by remember { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m ->
-            launch {
-                snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar(m.text, actionLabel = if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Long)
-                if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
-            }
-        }
-    }
 
     val chosen = pending.filter { it.key in selected && !it.isReversal }
     val selecting = chosen.isNotEmpty()

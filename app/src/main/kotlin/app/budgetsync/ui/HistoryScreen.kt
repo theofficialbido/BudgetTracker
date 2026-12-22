@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -95,7 +96,10 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val days = remember(results) { results.groupBy { it.date }.toList() }
     val report = remember(entries, custom, selected, plans, bounds) { MonthReport.of(selected, entries, custom, plans, bounds) }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+    ) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
             contentPadding = PaddingValues(bottom = Spacing.xxl + LocalTabBarPadding.current),

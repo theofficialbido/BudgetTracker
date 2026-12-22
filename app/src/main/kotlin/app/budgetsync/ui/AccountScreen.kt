@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -70,7 +71,7 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
         Calc.entriesOf(all, b.name).sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt })
     }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(LocalSnackbar.current) }) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
             contentPadding = PaddingValues(bottom = Spacing.xxl),

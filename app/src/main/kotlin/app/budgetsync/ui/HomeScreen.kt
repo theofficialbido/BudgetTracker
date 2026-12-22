@@ -75,10 +75,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -155,14 +152,6 @@ fun HomeScreen(
     val linesByName = summary.categories.associateBy { it.name }
     var reorderMode by rememberSaveable { mutableStateOf(false) }
 
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m ->
-            val result = snackbar.showSnackbar(m.text, actionLabel = if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
-        }
-    }
-
     // Newest first.
     val entries = allEntries.sortedWith(
         compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt },
@@ -171,7 +160,7 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
         floatingActionButton = {
             Column(Modifier.padding(bottom = LocalTabBarPadding.current), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 AnimatedVisibility(fabOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {

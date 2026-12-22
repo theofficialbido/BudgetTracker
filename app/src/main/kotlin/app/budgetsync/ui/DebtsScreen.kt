@@ -39,12 +39,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +60,6 @@ import app.budgetsync.data.Amounts
 import app.budgetsync.data.Debt
 import app.budgetsync.data.Debts
 import app.budgetsync.data.PersonBalance
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -87,14 +84,10 @@ fun DebtsScreen(vm: MainViewModel) {
     val known = remember(debts) { Debts.knownPeople(debts) }
     var sheet by remember { mutableStateOf<DebtSheet?>(null) }
     var openPerson by remember { mutableStateOf<String?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(m.text) } }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             item {
