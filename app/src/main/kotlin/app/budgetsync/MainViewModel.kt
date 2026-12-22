@@ -395,6 +395,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     refreshWidget()
                 }
             }
+            runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
@@ -418,6 +419,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (changed == 0) return "This entry no longer exists."
         say("Saved")
         refreshWidget()
+        viewModelScope.launch { runCatching { Alerts.evaluate(getApplication()) } }
         return null
     }
 
@@ -427,6 +429,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (deleted == 0) return "This entry no longer exists."
         say("Deleted")
         refreshWidget()
+        viewModelScope.launch { runCatching { Alerts.evaluate(getApplication()) } }
         return null
     }
 
@@ -943,6 +946,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 undo = { undoReviewConfirm(ids, keys) },
             )
             refreshWidget()
+            runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
