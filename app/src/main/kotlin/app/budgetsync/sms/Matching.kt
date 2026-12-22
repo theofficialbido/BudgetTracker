@@ -25,10 +25,11 @@ private fun isSpending(e: Expense) = !e.category.equals(Calc.INCOME, true) && !e
 private fun dayOf(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
 /**
- * Which earlier transaction a reversal takes back. First an item still waiting in To review (spending, not incoming) with
- * the same amount from the last [WINDOW_DAYS] days: same sender or account first, then same merchant, then the newest.
- * Failing that, a saved expense (not income or a transfer) with the same amount dated in the same window, preferring the
- * same account, then the same place, then the newest. Pure, so it is tested on the JVM.
+ * Which earlier transaction a reversal takes back. An item still waiting in To review (spending, not incoming, not known to
+ * be another account's) with the same amount from the last [WINDOW_DAYS] days: same sender or account first, then same
+ * merchant, then the newest. Or a saved expense (not income or a transfer) with the same amount dated in the same window,
+ * preferring the same account, then the same place, then the newest. The waiting item wins unless the saved expense fits
+ * better, because it is dismissed without asking. Pure, so it is tested on the JVM.
  */
 object ReversalMatch {
     const val WINDOW_DAYS = 14L
@@ -50,32 +51,45 @@ object ReversalMatch {
         fun sameSource(p: PendingSms) =
             p.sender.trim().equals(sender.trim(), ignoreCase = true) || (account != null && p.account.equals(account, ignoreCase = true))
 
-        pending
+        fun otherAccount(p: PendingSms) = account != null && p.account != null && !sameSource(p)
+
+        val waiting = pending
             .filter {
                 it.status == PendingSms.PENDING && !it.incoming && !it.isReversal && !it.isMissing && !it.needsAmount && cents(it.amount) == target &&
-                    it.receivedAt >= since && it.receivedAt <= at + PendingSms.SAME_MESSAGE_WINDOW_MS
+                    it.receivedAt >= since && it.receivedAt <= at + PendingSms.SAME_MESSAGE_WINDOW_MS && !otherAccount(it)
             }
             .sortedWith(
                 compareByDescending<PendingSms> { sameSource(it) }.thenByDescending { sameText(it.merchant, merchant) }.thenByDescending { it.receivedAt }
             )
-            .firstOrNull()?.let { return Result.Waiting(it) }
+            .firstOrNull()
 
         val day = dayOf(at, zone)
         val first = day.minusDays(WINDOW_DAYS)
         // an expense another reversal card is already asking about is left to that card
         val claimed = pending.filter { it.isReversal && it.status == PendingSms.PENDING }.mapNotNull { it.matchedExpenseId }.toSet()
-        return expenses
+        fun sameAccount(e: Expense) = account != null && e.account.equals(account, ignoreCase = true)
+        fun samePlace(e: Expense) = sameText(e.place, merchant) || sameText(e.description, merchant)
+        val saved = expenses
             .filter { e ->
                 val d = runCatching { LocalDate.parse(e.date) }.getOrNull()
                 isSpending(e) && cents(e.amount) == target && e.id !in claimed && d != null && !d.isBefore(first) && !d.isAfter(day)
             }
             .sortedWith(
-                compareByDescending<Expense> { account != null && it.account.equals(account, ignoreCase = true) }
-                    .thenByDescending { sameText(it.place, merchant) || sameText(it.description, merchant) }
+                compareByDescending<Expense> { sameAccount(it) }
+                    .thenByDescending { samePlace(it) }
                     .thenByDescending { it.date }
                     .thenByDescending { it.createdAt }
             )
-            .firstOrNull()?.let { Result.Saved(it) } ?: Result.None
+            .firstOrNull()
+
+        // how well each fits: the account counts for more than the place
+        fun fit(source: Boolean, place: Boolean) = (if (source) 2 else 0) + (if (place) 1 else 0)
+        return when {
+            waiting != null && (saved == null || fit(sameSource(waiting), sameText(waiting.merchant, merchant)) >= fit(sameAccount(saved), samePlace(saved))) ->
+                Result.Waiting(waiting)
+            saved != null -> Result.Saved(saved)
+            else -> Result.None
+        }
     }
 }
 
