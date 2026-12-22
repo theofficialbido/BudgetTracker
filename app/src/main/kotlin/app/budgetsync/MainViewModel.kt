@@ -555,10 +555,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val what = description.trim().ifBlank { category }
         viewModelScope.launch {
+            val entryIds = mutableListOf<String>()
+            val debtIds = mutableListOf<String>()
+            suspend fun add(e: Expense) { db.expenseDao().insert(e); entryIds += e.id }
+            suspend fun add(d: app.budgetsync.data.Debt) { db.debtDao().insert(d); debtIds += d.id }
             db.withTransaction {
                 if (paidBy == null) {
                     if (myShare > 0) {
-                        db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description.trim(), amount = myShare, account = account))
+                        add(Expense(date = date.toString(), category = category, description = description.trim(), amount = myShare, account = account))
                     }
                     shares.filter { it.second > 0 }.forEach { (person, share) ->
                         val name = person.trim()
@@ -568,8 +572,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 description = "$name's share · $what", account = it, toAccount = null,
                             )
                         }
-                        entry?.let { db.expenseDao().insert(it) }
-                        db.debtDao().insert(
+                        entry?.let { add(it) }
+                        add(
                             app.budgetsync.data.Debt(
                                 person = name, amount = share, date = date.toString(), note = what,
                                 kind = app.budgetsync.data.Debts.THEIR_SHARE, entryId = entry?.id,
@@ -582,8 +586,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         date = date.toString(), category = category, description = description.trim(), amount = myShare,
                         account = null, place = name,
                     )
-                    db.expenseDao().insert(mine)
-                    db.debtDao().insert(
+                    add(mine)
+                    add(
                         app.budgetsync.data.Debt(
                             person = name, amount = -myShare, date = date.toString(), note = what,
                             kind = app.budgetsync.data.Debts.MY_SHARE, entryId = mine.id,
@@ -595,6 +599,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             say(
                 if (paidBy == null) "Split saved · your share ${figure(myShare)} EGP of ${figure(total)}"
                 else "Split saved · you owe ${paidBy.trim()} ${figure(myShare)} EGP",
+                undo = {
+                    viewModelScope.launch {
+                        db.withTransaction {
+                            entryIds.forEach { db.expenseDao().delete(it) }
+                            debtIds.forEach { db.debtDao().delete(it) }
+                        }
+                        say("Removed")
+                        refreshWidget()
+                    }
+                },
             )
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }

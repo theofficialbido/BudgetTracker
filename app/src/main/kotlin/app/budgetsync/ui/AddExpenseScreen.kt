@@ -341,8 +341,9 @@ private fun SplitSection(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        split.error?.takeIf { friends.isNotEmpty() }?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        split.error?.let {
+            // with nobody added yet it is a hint of what comes next, not a mistake
+            Text(it, color = if (friends.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
