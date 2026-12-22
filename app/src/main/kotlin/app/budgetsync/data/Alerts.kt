@@ -79,6 +79,9 @@ object Alerts {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** Whether a notification would show: allowed, and not switched off for the app in Android's settings. */
+    fun canNotify(context: Context): Boolean = hasPermission(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
+
     /** Starts or stops the background check and the 9pm alarm to match the two settings. */
     fun reschedule(context: Context) {
         val prefs = Prefs(context)
@@ -161,7 +164,7 @@ object Alerts {
 
     /** [openAdd] makes a tap on the notification open the Add expense screen directly. */
     private fun post(context: Context, id: Int, title: String, text: String, openAdd: Boolean = false) {
-        if (!hasPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (!canNotify(context)) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT))

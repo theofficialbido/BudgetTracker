@@ -1,6 +1,9 @@
 package app.budgetsync.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -104,6 +107,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -184,17 +189,40 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val alertsCategory by vm.alertsCategory.collectAsState()
     val alertsReminder by vm.alertsReminder.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
-    var pendingAlert by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    /** Android may refuse a permission without asking again, so say so and offer its settings page. */
+    fun sayBlocked(text: String, settings: Intent) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(text, actionLabel = "Open settings", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                runCatching { ctx.startActivity(settings) }
+            }
+        }
+    }
+    fun sayNotificationsBlocked() = sayBlocked(
+        "Notifications are off for BudgetSync.",
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
+    )
+    var pendingAlert by remember { mutableStateOf<String?>(null) }   // "category", "reminder" or "test"
     fun applyAlert(which: String, on: Boolean) {
         if (which == "category") vm.setAlerts(category = on) else vm.setAlerts(reminder = on)
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) pendingAlert?.let { applyAlert(it, true) }
+        val which = pendingAlert
         pendingAlert = null
+        when {
+            !granted -> sayNotificationsBlocked()
+            which == "test" -> vm.sendTestReminder()
+            which != null -> applyAlert(which, true)
+        }
     }
     fun toggleAlert(which: String, on: Boolean) {
         when {
-            !on || Alerts.hasPermission(ctx) -> applyAlert(which, on)
+            !on || Alerts.hasPermission(ctx) -> {
+                applyAlert(which, on)
+                if (on && !Alerts.canNotify(ctx)) sayNotificationsBlocked()
+            }
             else -> { pendingAlert = which; notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
@@ -224,8 +252,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val theme by vm.theme.collectAsState()
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var confirmSample by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val snackbar = LocalSnackbar.current
     var importPreview by remember { mutableStateOf<BackupImport.Preview?>(null) }
     var importing by remember { mutableStateOf(false) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -243,7 +269,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         smsAccess = SmsInboxScanner.hasPermission(ctx)
-        if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true) else vm.setSmsEnabled(false)
+        if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true)
+        else {
+            vm.setSmsEnabled(false)
+            sayBlocked(
+                "BudgetSync isn't allowed to read SMS.",
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
+            )
+        }
     }
     LaunchedEffect(smsEnabled) { if (smsEnabled) vm.refreshSenders() }
 
@@ -410,8 +443,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 Icons.Rounded.NotificationsActive, "Send a test notification", "Shows the reminder now",
                                 chevron = false,
                                 onClick = {
-                                    if (Alerts.hasPermission(ctx)) vm.sendTestReminder()
-                                    else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    when {
+                                        !Alerts.hasPermission(ctx) -> {
+                                            pendingAlert = "test"
+                                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        Alerts.canNotify(ctx) -> vm.sendTestReminder()
+                                        else -> sayNotificationsBlocked()
+                                    }
                                 },
                             )
                         }
