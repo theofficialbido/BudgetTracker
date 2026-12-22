@@ -3,7 +3,6 @@ package app.budgetsync.ui
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -182,12 +181,12 @@ fun moneyShort(v: Double): String {
 }
 
 @Composable
-fun incomeColor(): Color = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+fun incomeColor(): Color = if (LocalBrand.current.dark) Color(0xFF81C784) else Color(0xFF2E7D32)
 
 /** OK is green, WATCH amber, OVER and UNPLANNED a soft coral (never a shouting red). */
 @Composable
 fun statusColor(status: String): Color {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBrand.current.dark
     return when (status) {
         "OVER", "UNPLANNED" -> negativeColor()
         "WATCH" -> if (dark) Color(0xFFFFCC80) else Color(0xFFA35F00)
@@ -200,7 +199,7 @@ fun accentFor(category: String): Color = categoryColor(category)
 
 /** A transfer between your own accounts: neither income nor spending, so neither green nor a category colour. */
 @Composable
-fun transferColor(): Color = if (isSystemInDarkTheme()) Color(0xFFB0BEC5) else Color(0xFF607D8B)
+fun transferColor(): Color = if (LocalBrand.current.dark) Color(0xFFB0BEC5) else Color(0xFF607D8B)
 
 // ---- accounts: each one's icon and colour ----------------------------------------------------------------------
 
@@ -288,7 +287,7 @@ fun accountLook(account: String): AccountLook {
 
 /** The colour of a look in the current theme. */
 @Composable
-fun lookColor(look: AccountLook): Color = accountColorChoice(look.color).let { if (isSystemInDarkTheme()) it.dark else it.light }
+fun lookColor(look: AccountLook): Color = accountColorChoice(look.color).let { if (LocalBrand.current.dark) it.dark else it.light }
 
 /** The account's chosen colour in the current theme. */
 @Composable
@@ -348,7 +347,7 @@ fun AccountBadge(
     onBanner: Boolean = false,
     photo: ImageBitmap? = null,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBrand.current.dark
     val choice = accountColorChoice(look.color)
     val tint = if (dark && !onBanner) choice.dark else choice.light
     val bg = if (onBanner) Color.White.copy(alpha = 0.94f) else tint.copy(alpha = if (dark) 0.22f else 0.14f)

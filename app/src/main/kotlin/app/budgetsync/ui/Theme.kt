@@ -196,8 +196,9 @@ val AppShapes = Shapes(
 
 /**
  * The app's theme: [choice] (mode, colour theme, custom colours, wallpaper colours) from Settings, Appearance.
- * Light or Dark from the user also wins over the phone's setting for code that asks `isSystemInDarkTheme()` (status
- * colours, account colours), because the configuration seen inside is switched to match.
+ * Light or Dark from the user also wins over the phone's setting for library code that asks `isSystemInDarkTheme()`,
+ * because the configuration seen inside is switched to match. Dialogs and sheets are windows of their own that go back to
+ * the phone's configuration, so the app's colours ask `LocalBrand.current.dark` instead.
  */
 @Composable
 fun BudgetTheme(choice: ThemeChoice = ThemeChoice(), content: @Composable () -> Unit) {
@@ -253,7 +254,7 @@ fun onBannerStatus(status: String): Color = when (status) {
 
 /** The soft coral for negative amounts and "over", in the current theme. */
 @Composable
-fun negativeColor(): Color = if (isSystemInDarkTheme()) CoralDark else CoralLight
+fun negativeColor(): Color = if (LocalBrand.current.dark) CoralDark else CoralLight
 
 /**
  * The gradient banner at the top of every screen. With [onBack] it shows a back arrow beside the title;
