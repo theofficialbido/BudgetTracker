@@ -213,14 +213,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks the chosen source (Settings, Updates) whether it has a newer build of this app. */
     fun checkForUpdate() {
-        viewModelScope.launch { checkForUpdateNow() }
+        viewModelScope.launch { checkForUpdateNow(force = true) }
     }
 
-    private suspend fun checkForUpdateNow() {
+    private suspend fun checkForUpdateNow(force: Boolean = false) {
         _checkingUpdate.value = true
         _updateError.value = null
         try {
-            val result = Updater.check(getApplication())
+            val result = Updater.check(getApplication(), force)
             _update.value = result
             _updateCheckedMs.value = prefs.updateCheckedMs
             if (result is UpdateCheck.Available) _promptDismissed.value = false
@@ -1045,7 +1045,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _host.value = prefs.host; _token.value = prefs.token
         viewModelScope.launch {
             _testingConnection.value = true
-            _connectionTest.value = Updater.checkBaseCamp(getApplication())
+            _connectionTest.value = Updater.checkBaseCamp(getApplication(), force = true)
             _testingConnection.value = false
             if (prefs.updateSource == UpdateSource.BASECAMP) checkForUpdateNow()
         }
