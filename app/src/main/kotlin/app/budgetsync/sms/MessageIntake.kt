@@ -1,6 +1,7 @@
 package app.budgetsync.sms
 
 import android.content.Context
+import androidx.room.withTransaction
 import app.budgetsync.data.Accounts
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
@@ -132,24 +133,33 @@ object MessageIntake {
     }
 
     /** Money from the main account that turns up on another of your accounts is one transfer, not spending plus income. */
-    private suspend fun pairTransfer(context: Context, item: PendingSms) {
+    private suspend fun pairTransfer(context: Context, arrived: PendingSms) {
         val db = AppDatabase.get(context)
         val dao = db.pendingSmsDao()
         val window = TransferPairing.WINDOW_DAYS * DAY_MS
-        val nearby = dao.since(item.receivedAt - window).filter { it.receivedAt <= item.receivedAt + window }
-        when (val m = TransferPairing.find(item, nearby, db.expenseDao().allNow())) {
-            is TransferPairing.Match.Waiting -> {
-                // one card for the whole move: this one becomes the transfer, the other half is put away
-                val place = item.merchant.ifBlank { m.item.merchant }
-                dao.update(
-                    item.copy(kind = PendingSms.KIND_TRANSFER, incoming = false, account = m.from, toAccount = m.to, merchant = place)
-                )
-                dao.setStatus(m.item.key, PendingSms.DISMISSED)
-                runCatching { TrainingLog.outcome(context, m.item.key, MERGED, null, "", "") }
+        // One transaction, so two halves arriving together cannot each put the other away.
+        val merged = db.withTransaction {
+            val nearby = dao.since(arrived.receivedAt - window).filter { it.receivedAt <= arrived.receivedAt + window }
+            // the other half may have taken this one in already
+            val item = nearby.firstOrNull { it.key == arrived.key && it.status == PendingSms.PENDING } ?: return@withTransaction null
+            when (val m = TransferPairing.find(item, nearby, db.expenseDao().allNow())) {
+                is TransferPairing.Match.Waiting -> {
+                    // one card for the whole move: this one becomes the transfer, the other half is put away
+                    val place = item.merchant.ifBlank { m.item.merchant }
+                    dao.update(
+                        item.copy(kind = PendingSms.KIND_TRANSFER, incoming = false, account = m.from, toAccount = m.to, merchant = place)
+                    )
+                    dao.setStatus(m.item.key, PendingSms.DISMISSED)
+                    m.item.key
+                }
+                is TransferPairing.Match.Saved -> {
+                    dao.update(item.copy(matchedExpenseId = m.expense.id, toAccount = m.to))
+                    null
+                }
+                TransferPairing.Match.None -> null
             }
-            is TransferPairing.Match.Saved -> dao.update(item.copy(matchedExpenseId = m.expense.id, toAccount = m.to))
-            TransferPairing.Match.None -> {}
         }
+        merged?.let { runCatching { TrainingLog.outcome(context, it, MERGED, null, "", "") } }
     }
 
     private suspend fun reversal(
