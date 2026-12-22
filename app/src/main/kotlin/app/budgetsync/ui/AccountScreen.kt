@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -134,8 +135,11 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
             if (mine.isEmpty()) {
                 item(key = "empty") { EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Entries paid from or into ${b.name} show up here.") }
             }
-            mine.forEach { e ->
-                item(key = e.key) {
+            mine.groupBy { it.date }.forEach { (day, list) ->
+                item(key = "day-${day ?: "none"}") {
+                    DayHeader(day?.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)) ?: "No date", Side)
+                }
+                items(list, key = { it.key }) { e ->
                     val counted = e.date != null && !e.date.isBefore(b.openingDay)
                     Column {
                         EntryRow(e, Side) { editing = e }
