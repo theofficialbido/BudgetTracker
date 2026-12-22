@@ -56,9 +56,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -392,16 +394,24 @@ private fun ReviewItem(
     // A missing-expense card needs a decision (what was it, or only fix the balance), so it never confirms on a swipe.
     // A card with no amount cannot be confirmed until one is typed in.
     val quickConfirm = !pairing && !p.isMissing && !(p.needsAmount && draft.value == null)
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { v ->
-            when (v) {
-                // swipe left confirms, swipe right dismisses (the user's choice)
-                SwipeToDismissBoxValue.EndToStart -> onConfirmNow()
-                SwipeToDismissBoxValue.StartToEnd -> { onDismissNow(); true }
-                else -> false
-            }
-        },
-    )
+    // Not rememberSwipeToDismissBoxState: it is saved with the list, so a card brought back by Undo would still be swiped away.
+    val density = LocalDensity.current
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember {
+        var done = false   // asked twice per swipe, when the finger lifts and when the card has left
+        SwipeToDismissBoxState(
+            SwipeToDismissBoxValue.Settled, density,
+            confirmValueChange = { v ->
+                when (v) {
+                    // swipe left confirms, swipe right dismisses (the user's choice)
+                    SwipeToDismissBoxValue.EndToStart -> { if (!done) done = onConfirmNow(); done }
+                    SwipeToDismissBoxValue.StartToEnd -> { if (!done) onDismissNow(); done = true; true }
+                    else -> false
+                }
+            },
+            positionalThreshold = threshold,
+        )
+    }
     val accent = when {
         p.isMissing -> MaterialTheme.colorScheme.error
         draft.mode == ReviewMode.INCOME -> categoryColor(MainViewModel.INCOME)
