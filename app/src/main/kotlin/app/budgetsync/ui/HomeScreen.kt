@@ -161,7 +161,8 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+        // it sits above the + button, which already clears the tab bar
+        snackbarHost = { SnackbarHost(LocalSnackbar.current) },
         floatingActionButton = {
             Column(Modifier.padding(bottom = LocalTabBarPadding.current), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 AnimatedVisibility(fabOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
