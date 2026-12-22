@@ -966,13 +966,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyReversal(p: PendingSms) {
         val id = p.matchedExpenseId ?: return dismissPending(p)
         viewModelScope.launch {
-            db.withTransaction {
+            val (expense, debts) = db.withTransaction {
+                val before = db.expenseDao().get(id) to db.debtDao().allNow().filter { it.entryId == id }
                 db.expenseDao().delete(id)
                 db.debtDao().deleteForEntry(id)
                 db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+                before
             }
             runCatching { TrainingLog.outcome(getApplication(), p.key, app.budgetsync.sms.MessageIntake.REVERSED, p.amount, "", "") }
-            say("Expense deleted")
+            say("Expense deleted", undo = { reopenCard(p, expense, debts) })
+            refreshWidget()
+            runCatching { Alerts.snapshot(getApplication()) }
+        }
+    }
+
+    /** Undo for a card's action that changed a saved entry: puts [entry] and its [debts] back as they were and the card in To review. */
+    private fun reopenCard(p: PendingSms, entry: Expense?, debts: List<app.budgetsync.data.Debt> = emptyList()) {
+        viewModelScope.launch {
+            db.withTransaction {
+                entry?.let { db.expenseDao().insert(it) }
+                debts.forEach { db.debtDao().insert(it) }
+                db.pendingSmsDao().setStatus(p.key, PendingSms.PENDING)
+            }
+            runCatching { TrainingLog.outcome(getApplication(), p.key, "", null, "", "") }
             refreshWidget()
             runCatching { Alerts.snapshot(getApplication()) }
         }
@@ -987,10 +1003,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val id = p.matchedExpenseId ?: return
         val to = p.toAccount ?: return
         viewModelScope.launch {
-            db.expenseDao().makeTransfer(id, Accounts.HUB, to)
-            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            val before = db.withTransaction {
+                val e = db.expenseDao().get(id)
+                db.expenseDao().makeTransfer(id, Accounts.HUB, to)
+                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+                e
+            }
             runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, p.amount, "", TRANSFER) }
-            say("Saved as a transfer from ${Accounts.HUB} to $to")
+            say("Saved as a transfer from ${Accounts.HUB} to $to", undo = { reopenCard(p, before) })
             refreshWidget()
         }
     }
