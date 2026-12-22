@@ -104,6 +104,7 @@ private fun CategoryDialog(
     var planned by remember { mutableStateOf(initialPlanned) }
     var emoji by remember { mutableStateOf(initialEmoji) }
     var error by remember { mutableStateOf<String?>(null) }
+    var plannedError by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -118,8 +119,9 @@ private fun CategoryDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = planned, onValueChange = { planned = Amounts.clean(it) },
+                    value = planned, onValueChange = { planned = Amounts.clean(it); plannedError = false },
                     label = { Text("Monthly plan in EGP (optional)") }, singleLine = true,
+                    isError = plannedError, supportingText = if (plannedError) ({ Text("Enter a valid amount") }) else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -151,8 +153,12 @@ private fun CategoryDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val result = onSave(name, Amounts.parse(planned) ?: 0.0, emoji)
-                if (result == null) onDismiss() else error = result
+                val plan = if (planned.isBlank()) 0.0 else Amounts.parse(planned)
+                if (plan == null) plannedError = true
+                else {
+                    val result = onSave(name, plan, emoji)
+                    if (result == null) onDismiss() else error = result
+                }
             }) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
