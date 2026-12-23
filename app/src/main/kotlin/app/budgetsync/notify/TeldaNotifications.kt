@@ -45,7 +45,7 @@ object TeldaNotifications {
         // the account chosen for Telda in Settings (or one named after it); a card number linked to an account wins
         MessageIntake.take(
             context, TrainingLog.TELDA, SENDER, packageName, "$SENDER|$notificationKey|$postedAt|$hash", text, postedAt, hash, verdict,
-            prefs.accountFor(SENDER), channel,
+            prefs.accountFor(SENDER), channel, notificationStart = "$SENDER|$notificationKey|",
         )
     }
 

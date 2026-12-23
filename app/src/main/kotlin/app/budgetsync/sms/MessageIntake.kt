@@ -1,10 +1,12 @@
 package app.budgetsync.sms
 
 import android.content.Context
+import androidx.room.withTransaction
 import app.budgetsync.data.Accounts
 import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
 import app.budgetsync.data.Calc
+import app.budgetsync.data.Debts
 import app.budgetsync.data.PendingSms
 import app.budgetsync.data.Prefs
 import app.budgetsync.data.TrainingLog
@@ -35,10 +37,12 @@ object MessageIntake {
     /**
      * [sender] names the item (SMS sender, or "Telda"); [logSender] is what the training log keeps as the sender. [key] is the
      * new item's id. [senderAccount] is the sender's account, if known; a linked card or account number in the message wins over it.
+     * [notificationStart] is how the keys of items from this same Android notification start: a transfer without an amount reads
+     * the same every time, so only a repost of its own notification is the same message.
      */
     suspend fun take(
         context: Context, source: String, sender: String, logSender: String, key: String, text: String, at: Long, hash: Int,
-        verdict: SmsParser.Verdict, senderAccount: String?, channel: String = "",
+        verdict: SmsParser.Verdict, senderAccount: String?, channel: String = "", notificationStart: String = "",
     ) {
         val parsed = verdict.parsed
         val account = parsed?.cardRef?.let { Prefs(context).accountForCard(it) } ?: Accounts.normalize(senderAccount)
@@ -59,8 +63,9 @@ object MessageIntake {
             kind = if (cashOut) PendingSms.KIND_TRANSFER else PendingSms.KIND_NORMAL,
             toAccount = if (cashOut) cash else null, cardRef = parsed.cardRef,
         )
-        val fresh = dao.insertIfNew(item)
-        val stored = if (fresh) item else dao.findSame(sender, hash, at)
+        val keyStart = if (item.needsAmount) notificationStart else ""
+        val fresh = dao.insertIfNew(item, keyStart)
+        val stored = if (fresh) item else dao.findSame(sender, hash, at, keyStart)
         TrainingLog.record(context, source, logSender, text, at, hash, verdict, stored, channel)
         if (fresh && !cashOut && !item.needsAmount) pairTransfer(context, item)
         if (fresh && parsed.balance != null) runCatching { checkBalance(context, account, parsed.balance, at) }
@@ -108,7 +113,7 @@ object MessageIntake {
                         )
                     }
                 }
-                is BalanceCheck.Result.Missing -> {
+                is BalanceCheck.Result.Missing -> if (!BalanceCheck.hasUnknownSpending(account, waiting)) {
                     val open = missing.firstOrNull()
                     if (open != null) {
                         dao.update(open.copy(amount = (cents(open.amount) + cents(r.amount)) / 100.0, bankBalance = bank, receivedAt = at))
@@ -128,24 +133,33 @@ object MessageIntake {
     }
 
     /** Money from the main account that turns up on another of your accounts is one transfer, not spending plus income. */
-    private suspend fun pairTransfer(context: Context, item: PendingSms) {
+    private suspend fun pairTransfer(context: Context, arrived: PendingSms) {
         val db = AppDatabase.get(context)
         val dao = db.pendingSmsDao()
         val window = TransferPairing.WINDOW_DAYS * DAY_MS
-        val nearby = dao.since(item.receivedAt - window).filter { it.receivedAt <= item.receivedAt + window }
-        when (val m = TransferPairing.find(item, nearby, db.expenseDao().allNow())) {
-            is TransferPairing.Match.Waiting -> {
-                // one card for the whole move: this one becomes the transfer, the other half is put away
-                val place = item.merchant.ifBlank { m.item.merchant }
-                dao.update(
-                    item.copy(kind = PendingSms.KIND_TRANSFER, incoming = false, account = m.from, toAccount = m.to, merchant = place)
-                )
-                dao.setStatus(m.item.key, PendingSms.DISMISSED)
-                runCatching { TrainingLog.outcome(context, m.item.key, MERGED, null, "", "") }
+        // One transaction, so two halves arriving together cannot each put the other away.
+        val merged = db.withTransaction {
+            val nearby = dao.since(arrived.receivedAt - window).filter { it.receivedAt <= arrived.receivedAt + window }
+            // the other half may have taken this one in already
+            val item = nearby.firstOrNull { it.key == arrived.key && it.status == PendingSms.PENDING } ?: return@withTransaction null
+            when (val m = TransferPairing.find(item, nearby, db.expenseDao().allNow())) {
+                is TransferPairing.Match.Waiting -> {
+                    // one card for the whole move: this one becomes the transfer, the other half is put away
+                    val place = item.merchant.ifBlank { m.item.merchant }
+                    dao.update(
+                        item.copy(kind = PendingSms.KIND_TRANSFER, incoming = false, account = m.from, toAccount = m.to, merchant = place)
+                    )
+                    dao.setStatus(m.item.key, PendingSms.DISMISSED)
+                    m.item.key
+                }
+                is TransferPairing.Match.Saved -> {
+                    dao.update(item.copy(matchedExpenseId = m.expense.id, toAccount = m.to))
+                    null
+                }
+                TransferPairing.Match.None -> null
             }
-            is TransferPairing.Match.Saved -> dao.update(item.copy(matchedExpenseId = m.expense.id, toAccount = m.to))
-            TransferPairing.Match.None -> {}
         }
+        merged?.let { runCatching { TrainingLog.outcome(context, it, MERGED, null, "", "") } }
     }
 
     private suspend fun reversal(
@@ -165,7 +179,8 @@ object MessageIntake {
             return
         }
         val recent = dao.since(at - ReversalMatch.WINDOW_DAYS * DAY_MS)
-        when (val m = ReversalMatch.find(parsed.amount, sender, account, parsed.merchant, at, recent, db.expenseDao().allNow())) {
+        val paidByFriends = db.debtDao().allNow().filter { it.kind == Debts.MY_SHARE }.mapNotNull { it.entryId }.toSet()
+        when (val m = ReversalMatch.find(parsed.amount, sender, account, parsed.merchant, at, recent, db.expenseDao().allNow(), exclude = paidByFriends)) {
             is ReversalMatch.Result.Waiting -> {
                 dao.setStatus(m.item.key, PendingSms.DISMISSED)
                 TrainingLog.record(context, source, logSender, text, at, hash, verdict, marker, channel)

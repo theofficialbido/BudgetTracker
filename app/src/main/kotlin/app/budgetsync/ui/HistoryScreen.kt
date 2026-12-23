@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,9 +112,12 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
     val days = remember(results) { results.groupBy { it.date }.toList() }
     val report = remember(entries, custom, selected, plans, bounds) { MonthReport.of(selected, entries, custom, plans, bounds) }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+    ) { pad ->
         LazyColumn(
-            Modifier.padding(bottom = pad.calculateBottomPadding()),
+            Modifier.padding(bottom = pad.calculateBottomPadding()).imePadding(),
             contentPadding = PaddingValues(bottom = Spacing.xxl + LocalTabBarPadding.current),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {

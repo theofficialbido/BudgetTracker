@@ -167,6 +167,15 @@ class SmsParserTest {
         assertNull(SmsParser.parse("You have received EGP 300 from Sara Ali via InstaPay"))
     }
 
+    @Test fun incomingTransferToYourAccountNumberIsIncome() {
+        val p = incoming("Incoming transfer of EGP 500 to account ****1234")
+        assertEquals(500.0, p.amount, 0.001)
+        assertFalse(p.sent)
+        assertEquals("1234", p.cardRef)
+        // a fee for it is still spending
+        assertFalse(money("Incoming transfer fee of EGP 5 debited from account ****1234").incoming)
+    }
+
     @Test fun sentIpnTransfersStaySpending() {
         val en = money("IPN transfer of EGP 500.00 to AHMED MOHAMED was successful. Ref 998877")
         assertFalse(en.incoming)

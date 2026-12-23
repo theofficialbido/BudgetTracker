@@ -39,12 +39,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +60,6 @@ import app.budgetsync.data.Amounts
 import app.budgetsync.data.Debt
 import app.budgetsync.data.Debts
 import app.budgetsync.data.PersonBalance
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -87,14 +84,10 @@ fun DebtsScreen(vm: MainViewModel) {
     val known = remember(debts) { Debts.knownPeople(debts) }
     var sheet by remember { mutableStateOf<DebtSheet?>(null) }
     var openPerson by remember { mutableStateOf<String?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(m.text) } }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+        snackbarHost = { SnackbarHost(LocalSnackbar.current, Modifier.padding(bottom = LocalTabBarPadding.current)) },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             item {
@@ -148,7 +141,7 @@ fun DebtsScreen(vm: MainViewModel) {
         val p = people.firstOrNull { it.person.equals(name, ignoreCase = true) }
         if (p == null) openPerson = null
         else PersonSheet(
-            vm, p,
+            vm, p, known,
             onSettle = { sheet = DebtSheet.Settle(p.person, toMe = p.owesYou, amount = kotlin.math.abs(p.net)) },
             onLoan = { lent -> sheet = DebtSheet.Loan(lent, p.person) },
             onDismiss = { openPerson = null },
@@ -165,7 +158,7 @@ fun DebtsScreen(vm: MainViewModel) {
 private fun DebtTotal(label: String, amount: Double, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, color = OnBannerMuted, style = MaterialTheme.typography.bodySmall)
-        Text("${money(kotlin.math.abs(amount))} EGP", color = OnBanner, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        FitText("${moneyPrecise(kotlin.math.abs(amount))} EGP", color = OnBanner, style = MaterialTheme.typography.headlineSmall)
     }
 }
 
@@ -216,7 +209,7 @@ private fun Initial(name: String) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PersonSheet(
-    vm: MainViewModel, p: PersonBalance, onSettle: () -> Unit, onLoan: (Boolean) -> Unit, onDismiss: () -> Unit,
+    vm: MainViewModel, p: PersonBalance, known: List<String>, onSettle: () -> Unit, onLoan: (Boolean) -> Unit, onDismiss: () -> Unit,
 ) {
     var deleting by remember { mutableStateOf<Debt?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -295,6 +288,11 @@ private fun PersonSheet(
     if (renaming) {
         var name by remember { mutableStateOf(p.person) }
         var error by remember { mutableStateOf<String?>(null) }
+        var mergeWith by remember { mutableStateOf<String?>(null) }
+        fun rename(to: String) {
+            error = vm.renamePerson(p.person, to)
+            if (error == null) { renaming = false; onDismiss() }
+        }
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename ${p.person}") },
@@ -306,12 +304,21 @@ private fun PersonSheet(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    error = vm.renamePerson(p.person, name)
-                    if (error == null) { renaming = false; onDismiss() }
+                    mergeWith = Debts.mergesWith(p.person, name, known)
+                    if (mergeWith == null) rename(name)
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
+        mergeWith?.let { other ->
+            AlertDialog(
+                onDismissRequest = { mergeWith = null },
+                title = { Text("Merge with $other?") },
+                text = { Text("You already have debts with $other. Everything with ${p.person} is added to them as one balance. This can't be undone.") },
+                confirmButton = { TextButton(onClick = { mergeWith = null; rename(other) }) { Text("Merge", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { mergeWith = null }) { Text("Cancel") } },
+            )
+        }
     }
 }
 
@@ -364,6 +371,13 @@ private fun SettleSheet(vm: MainViewModel, s: DebtSheet.Settle, onDismiss: () ->
         if (value != null && value < s.amount - Debts.CENT) {
             Text(
                 "${moneyPrecise(Debts.cents(s.amount - value))} EGP stays " + if (s.toMe) "owed to you." else "owed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (value != null && value > s.amount + Debts.CENT) {
+            val extra = moneyPrecise(Debts.cents(value - s.amount))
+            Text(
+                "$extra EGP more than owed. " + if (s.toMe) "You will owe ${s.person} that much." else "${s.person} will owe you that much.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

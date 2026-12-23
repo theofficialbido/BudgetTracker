@@ -88,7 +88,10 @@ object Accounts {
             name.isEmpty() || name.length > MAX_NAME -> "Use 1 to $MAX_NAME characters"
             name.contains('→') || name.contains('=') || name.contains('\n') -> "Use letters, digits and spaces"
             existing.any { it.equals(name, ignoreCase = true) && !it.equals(except, ignoreCase = true) } -> "There is already an account with that name"
-            else -> null
+            else -> existing.firstOrNull {
+                // their photos would share one file
+                !it.equals(except, ignoreCase = true) && AccountLooks.photoFileName(it).equals(AccountLooks.photoFileName(name), ignoreCase = true)
+            }?.let { "Too similar to $it. Use different letters or digits." }
         }
     }
 }

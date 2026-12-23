@@ -1,5 +1,6 @@
 package app.budgetsync.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,10 +76,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,8 +107,8 @@ import app.budgetsync.data.CategorySummary
 import app.budgetsync.data.Entry
 import app.budgetsync.data.MerchantName
 import app.budgetsync.data.MonthSummary
-import app.budgetsync.data.UpdateCheck
 import java.time.LocalDate
+import kotlin.math.floor
 
 /** Side margin for everything below the banner, which itself runs edge to edge. */
 private val Side = Modifier.padding(horizontal = Spacing.screen)
@@ -135,7 +133,7 @@ fun HomeScreen(
     val templates by vm.expenseTemplates.collectAsState()
     val allEntries by vm.entries.collectAsState()
     val pending by vm.pending.collectAsState()
-    val update by vm.update.collectAsState()
+    val update by vm.updateNotice.collectAsState()
     val sampleLoaded by vm.sampleLoaded.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
     val balances by vm.balances.collectAsState()
@@ -143,6 +141,7 @@ fun HomeScreen(
 
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var fabOpen by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = fabOpen) { fabOpen = false }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var addingCategory by remember { mutableStateOf(false) }
     // Category cards: the order shown follows the saved one; a drag reorders it live and saves on drop.
@@ -155,14 +154,6 @@ fun HomeScreen(
     val linesByName = summary.categories.associateBy { it.name }
     var reorderMode by rememberSaveable { mutableStateOf(false) }
 
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m ->
-            val result = snackbar.showSnackbar(m.text, actionLabel = if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
-        }
-    }
-
     // Newest first.
     val entries = allEntries.sortedWith(
         compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt },
@@ -171,7 +162,8 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalTabBarPadding.current)) },
+        // it sits above the + button, which already clears the tab bar
+        snackbarHost = { SnackbarHost(LocalSnackbar.current) },
         floatingActionButton = {
             Column(Modifier.padding(bottom = LocalTabBarPadding.current), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 AnimatedVisibility(fabOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -209,7 +201,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = Spacing.fabClearance + LocalTabBarPadding.current),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
+                item(key = "summary") { BalanceBanner(summary, forecast, leftToSpend, balances.size, Calc.hasOpeningBalances(balances), onSettings, onMonthDates = { editingMonth = true }) }
                 item(key = "accounts") { AccountsRow(balances, onAccount, onSetUp = onSettings, modifier = Side) }
 
                 // The bank said an account holds less than the app expected: an expense was probably never entered.
@@ -237,11 +229,11 @@ fun HomeScreen(
                     }
                 }
 
-                (update as? UpdateCheck.Available)?.let { available ->
+                update?.let { available ->
                     item(key = "update") {
                         NoticeRow(
                             Icons.Rounded.SystemUpdate, MaterialTheme.colorScheme.secondary,
-                            title = "Update available (${available.info.versionName})",
+                            title = "Update available (${available.versionName})",
                             subtitle = "Your data is kept. Tap to install.",
                             onClick = onSettings, modifier = Side,
                         )
@@ -420,7 +412,7 @@ fun DayHeader(label: String, modifier: Modifier = Modifier) {
  * with money in, money out and the days left.
  */
 @Composable
-private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: Double, balancesSet: Boolean, onSettings: () -> Unit, onMonthDates: () -> Unit) {
+private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: Double, accounts: Int, balancesSet: Boolean, onSettings: () -> Unit, onMonthDates: () -> Unit) {
     GradientHeader(
         title = monthLabel(summary.month),
         actions = {
@@ -444,7 +436,7 @@ private fun BalanceBanner(summary: MonthSummary, forecast: Calc.Forecast, left: 
             )
         }
         Text(
-            if (balancesSet) "From your 4 accounts" else "From your accounts · set starting balances",
+            if (balancesSet) (if (accounts == 1) "From your account" else "From your $accounts accounts") else "From your accounts · set starting balances",
             color = OnBannerMuted, style = MaterialTheme.typography.bodySmall,
         )
 
@@ -496,8 +488,9 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
                 } else {
                     Text(
                         buildAnnotatedString {
+                            // rounded down, as in BaseCamp: never suggest more than there is
                             append("About ")
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(money(f.safePerDay)) }
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(money(floor(f.safePerDay))) }
                             append(" EGP a day")
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal),
@@ -508,9 +501,9 @@ private fun PaceCard(f: Calc.Forecast, modifier: Modifier = Modifier) {
                     )
                 }
                 f.projectedTotal?.let { projected ->
-                    val over = projected > f.plannedTotal
+                    val over = f.plannedTotal > 0 && projected > f.plannedTotal
                     Text(
-                        "At this pace: ${money(projected)} of ${money(f.plannedTotal)} planned",
+                        "At this pace: ${money(projected)} " + if (f.plannedTotal > 0) "of ${money(f.plannedTotal)} planned" else "this month",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (over) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -626,7 +619,7 @@ private fun CategoryCard(t: CategorySummary, modifier: Modifier = Modifier, reor
                 Column(Modifier.weight(1f)) {
                     Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${money(t.actual)} of ${money(t.planned)} EGP",
+                        if (t.planned > 0) "${money(t.actual)} of ${money(t.planned)} EGP" else "${money(t.actual)} EGP · no plan",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     )
                 }

@@ -10,6 +10,17 @@
 - **History is now Statistics, with less on it.** Search and filters are behind the search button. The month's summary only shows what the banner and the category list do not, and the categories share one card, the top five first.
 - Back from a category, a setting or another screen returns to the tab you came from, where you left it.
 
+### Fixed
+50 fixes from a full review of the app. The ones you are most likely to notice:
+- **Balances.** The balance check no longer raises a balance after a split, loan or withdrawal you typed in yourself, and an empty account no longer shows -0.00.
+- **Transfers and reversals.** Two halves of a transfer arriving together no longer both vanish, a second Telda transfer to the same person is kept, transfers into an account number are read as money in, and a reversal only removes the payment it belongs to.
+- **Messages and Undo.** They now show on every screen, and more actions can be undone. A To review card comes back properly after Undo.
+- **Typing.** Amounts are kept when the phone rotates or changes theme, and a mistyped plan is no longer saved as no plan.
+- **Debts.** Totals match the rows under them, equal shares add up exactly, renaming a person asks before merging, and paying back too much says so.
+- **Home.** The number of accounts, days left and daily amount are right, also after midnight.
+- **Updates.** A skipped version is no longer offered on Home.
+- **Settings and looks.** Switches react when Android refuses a permission, and dialogs follow the app's own theme.
+
 ## 1.27
 
 ### Added

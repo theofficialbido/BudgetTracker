@@ -317,6 +317,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sampleLoaded", false)
         set(v) = sp.edit().putBoolean("sampleLoaded", v).apply()
 
+    /** The opening day the sample accounts were given, so clearing finds them under any name. Empty when not known (loaded by an older version). */
+    var sampleOpeningDay: String
+        get() = sp.getString("sampleOpeningDay", "") ?: ""
+        set(v) = sp.edit().putString("sampleOpeningDay", v).apply()
+
     /** Calls [onChange] with the key whenever a setting changes, until the returned function is called. */
     fun listen(onChange: (String) -> Unit): () -> Unit {
         val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> key?.let(onChange) }

@@ -130,9 +130,9 @@ abstract class PendingSmsDao {
 
     @Query(
         "SELECT COUNT(*) FROM pending_sms WHERE sender = :sender AND bodyHash = :hash " +
-            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS}"
+            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} AND substr(`key`, 1, length(:keyStart)) = :keyStart"
     )
-    abstract suspend fun countSame(sender: String, hash: Int, at: Long): Int
+    abstract suspend fun countSame(sender: String, hash: Int, at: Long, keyStart: String = ""): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insert(sms: PendingSms): Long
@@ -141,10 +141,13 @@ abstract class PendingSmsDao {
     @Query("SELECT * FROM pending_sms WHERE status = 'PENDING'")
     abstract suspend fun pendingNow(): List<PendingSms>
 
-    /** Check and insert in one transaction so the receiver and an inbox scan running together cannot both add the message. */
+    /**
+     * Check and insert in one transaction so the receiver and an inbox scan running together cannot both add the message.
+     * With [keyStart], only an item whose key starts with it counts as the same message.
+     */
     @Transaction
-    open suspend fun insertIfNew(sms: PendingSms): Boolean {
-        if (countSame(sms.sender, sms.bodyHash, sms.receivedAt) > 0) return false
+    open suspend fun insertIfNew(sms: PendingSms, keyStart: String = ""): Boolean {
+        if (countSame(sms.sender, sms.bodyHash, sms.receivedAt, keyStart) > 0) return false
         return insert(sms) != -1L
     }
 
@@ -177,9 +180,9 @@ abstract class PendingSmsDao {
     /** The item already made from this message, when it was seen before. */
     @Query(
         "SELECT * FROM pending_sms WHERE sender = :sender AND bodyHash = :hash " +
-            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} LIMIT 1"
+            "AND ABS(receivedAt - :at) < ${PendingSms.SAME_MESSAGE_WINDOW_MS} AND substr(`key`, 1, length(:keyStart)) = :keyStart LIMIT 1"
     )
-    abstract suspend fun findSame(sender: String, hash: Int, at: Long): PendingSms?
+    abstract suspend fun findSame(sender: String, hash: Int, at: Long, keyStart: String = ""): PendingSms?
 
     /** Removes the items made by [SampleData]. */
     @Query("DELETE FROM pending_sms WHERE `key` LIKE '${SampleData.KEY_PREFIX}%'")

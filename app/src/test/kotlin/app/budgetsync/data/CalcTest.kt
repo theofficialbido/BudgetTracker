@@ -247,6 +247,13 @@ class CalcTest {
         assertEquals(700.0, early[0].left!!, 0.001)
     }
 
+    @Test fun anEmptiedAccountHoldsExactlyNothing() {
+        val spent = listOf(0.1, 0.2, 0.3).map { on(CASH, "2026-10-02", "Other", it) }
+        val b = Calc.balances(spent, listOf(AccountSetting(CASH, 0.6, "2026-10-01")), oct10).first { it.name == CASH }
+        assertEquals("0.0", b.balance.toString())
+        assertEquals("0.0", Calc.totalBalance(spent, listOf(AccountSetting(CASH, 0.6, "2026-10-01")), oct10).toString())
+    }
+
     @Test fun hasOpeningBalancesOnlyOnceOneIsSet() {
         val none = Calc.balances(listOf(on(CASH, "2026-10-02", "Other", 21.0)), emptyList(), oct10)
         assertEquals(false, Calc.hasOpeningBalances(none))

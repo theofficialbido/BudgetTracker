@@ -53,6 +53,12 @@ class MonthReportTest {
         assertEquals(200.0, over[0].actual - over[0].planned, 0.001)
     }
 
+    @Test fun aCategoryExactlyAtItsPlanIsListedAsOnHome() {
+        val exact = listOf(e("2026-10-02", "Groceries", plans.getValue("Groceries")))
+        assertEquals("OVER", Calc.summarize(exact, emptyList(), oct, plans).categories.first { it.name == "Groceries" }.status)
+        assertEquals(listOf("Groceries"), report(exact).overPlan.map { it.name })
+    }
+
     @Test fun biggestIgnoresTransfersAndIncome() {
         assertEquals(1200.0, report(entries).biggest!!.amount, 0.001)
     }

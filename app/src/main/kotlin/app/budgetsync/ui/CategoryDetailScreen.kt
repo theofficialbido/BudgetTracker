@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -93,7 +94,7 @@ fun CategoryDetailScreen(
     val days = remember(items) { items.groupBy { it.date?.toString() ?: "" }.toList() }
     val expanded = remember { mutableStateOf(setOf<String>()) }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(LocalSnackbar.current) }) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
             contentPadding = PaddingValues(bottom = Spacing.xxl),

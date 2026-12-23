@@ -154,7 +154,10 @@ internal fun MonthReportCard(report: MonthReport, modifier: Modifier = Modifier)
                     if (report.saved >= 0) incomeColor() else statusColor("OVER"),
                 )
             }
-            report.overPlan.forEach { o -> HistoryStat("${o.name} over plan", "${money(o.actual - o.planned)} EGP", statusColor("OVER")) }
+            report.overPlan.forEach { o ->
+                if (o.actual > o.planned) HistoryStat("${o.name} over plan", "${money(o.actual - o.planned)} EGP", statusColor("OVER"))
+                else HistoryStat("${o.name} plan", "All used", statusColor("OVER"))
+            }
             report.biggest?.let { b ->
                 HistoryStat("Biggest", "${MerchantName.clean(b.description).ifBlank { b.category }} · ${money(b.amount)}", MaterialTheme.colorScheme.onSurface)
             }

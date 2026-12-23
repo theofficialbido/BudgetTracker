@@ -69,12 +69,12 @@ object Updater {
 
     fun installedVersion(context: Context): Pair<Long, String> = SelfUpdater.installed(context)
 
-    /** Checks the source chosen in Settings and remembers the answer (and when it was asked). */
-    suspend fun check(context: Context): UpdateCheck {
+    /** Checks the source chosen in Settings and remembers the answer (and when it was asked). [force] as in [checkBaseCamp]. */
+    suspend fun check(context: Context, force: Boolean = false): UpdateCheck {
         val prefs = Prefs(context)
         val result = when (prefs.updateSource) {
             UpdateSource.GITHUB -> checkGitHub(context)
-            UpdateSource.BASECAMP -> checkBaseCamp(context)
+            UpdateSource.BASECAMP -> checkBaseCamp(context, force)
         }
         when (result) {
             is UpdateCheck.Available -> { prefs.updateCheckedMs = System.currentTimeMillis(); prefs.updateFound = result.info.toJson() }
@@ -160,10 +160,11 @@ object Updater {
 
     // ---- BaseCamp (optional, on the local network) ----------------------------------------------------------------
 
-    suspend fun checkBaseCamp(context: Context): UpdateCheck {
-        val client = BaseCampLink.connectedClient(context) ?: return UpdateCheck.Failed("BaseCamp not reachable on this network")
+    /** [force] (the user asked) tries BaseCamp even if it failed to answer a moment ago. */
+    suspend fun checkBaseCamp(context: Context, force: Boolean = false): UpdateCheck {
         val (installedCode, installedName) = installedVersion(context)
         return try {
+            val client = BaseCampLink.connectedClient(context, force) ?: return UpdateCheck.Failed("BaseCamp not reachable on this network")
             val (code, name) = withContext(Dispatchers.IO) { client.fetchVersion() }
             if (code > installedCode) UpdateCheck.Available(UpdateInfo(code, name, UpdateSource.BASECAMP))
             else UpdateCheck.UpToDate("$installedName (build $installedCode)")

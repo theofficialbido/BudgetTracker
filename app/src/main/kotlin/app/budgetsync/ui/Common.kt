@@ -3,7 +3,6 @@ package app.budgetsync.ui
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -103,6 +104,7 @@ private fun CategoryDialog(
     var planned by remember { mutableStateOf(initialPlanned) }
     var emoji by remember { mutableStateOf(initialEmoji) }
     var error by remember { mutableStateOf<String?>(null) }
+    var plannedError by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -117,8 +119,9 @@ private fun CategoryDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = planned, onValueChange = { planned = Amounts.clean(it) },
+                    value = planned, onValueChange = { planned = Amounts.clean(it); plannedError = false },
                     label = { Text("Monthly plan in EGP (optional)") }, singleLine = true,
+                    isError = plannedError, supportingText = if (plannedError) ({ Text("Enter a valid amount") }) else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -135,7 +138,7 @@ private fun CategoryDialog(
                     CategoryEmoji.CHOICES.forEach { choice ->
                         val selected = choice == emoji
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape)
+                            Modifier.size(48.dp).clip(CircleShape)
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
                                 .selectable(selected) { emoji = if (selected) "" else choice },
                             contentAlignment = Alignment.Center,
@@ -150,18 +153,25 @@ private fun CategoryDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val result = onSave(name, Amounts.parse(planned) ?: 0.0, emoji)
-                if (result == null) onDismiss() else error = result
+                val plan = if (planned.isBlank()) 0.0 else Amounts.parse(planned)
+                if (plan == null) plannedError = true
+                else {
+                    val result = onSave(name, plan, emoji)
+                    if (result == null) onDismiss() else error = result
+                }
             }) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
-fun money(v: Double): String = String.format(Locale.US, "%,.0f", v)
+/** To the pound; never "-0". */
+fun money(v: Double): String = String.format(Locale.US, "%,.0f", if (kotlin.math.abs(v) < 0.5) 0.0 else v)
 
-fun moneyPrecise(v: Double): String =
-    if (v % 1.0 == 0.0) money(v) else String.format(Locale.US, "%,.2f", v)
+fun moneyPrecise(v: Double): String {
+    val r = Math.round(v * 100) / 100.0
+    return if (r % 1.0 == 0.0) money(r) else String.format(Locale.US, "%,.2f", r)
+}
 
 /** A short figure for narrow tiles: "9,999", "12.3k", "123k", "1.2M". Use [money] wherever there is room. */
 fun moneyShort(v: Double): String {
@@ -177,12 +187,12 @@ fun moneyShort(v: Double): String {
 }
 
 @Composable
-fun incomeColor(): Color = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+fun incomeColor(): Color = if (LocalBrand.current.dark) Color(0xFF81C784) else Color(0xFF2E7D32)
 
 /** OK is green, WATCH amber, OVER and UNPLANNED a soft coral (never a shouting red). */
 @Composable
 fun statusColor(status: String): Color {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBrand.current.dark
     return when (status) {
         "OVER", "UNPLANNED" -> negativeColor()
         "WATCH" -> if (dark) Color(0xFFFFCC80) else Color(0xFFA35F00)
@@ -195,7 +205,7 @@ fun accentFor(category: String): Color = categoryColor(category)
 
 /** A transfer between your own accounts: neither income nor spending, so neither green nor a category colour. */
 @Composable
-fun transferColor(): Color = if (isSystemInDarkTheme()) Color(0xFFB0BEC5) else Color(0xFF607D8B)
+fun transferColor(): Color = if (LocalBrand.current.dark) Color(0xFFB0BEC5) else Color(0xFF607D8B)
 
 // ---- accounts: each one's icon and colour ----------------------------------------------------------------------
 
@@ -283,7 +293,7 @@ fun accountLook(account: String): AccountLook {
 
 /** The colour of a look in the current theme. */
 @Composable
-fun lookColor(look: AccountLook): Color = accountColorChoice(look.color).let { if (isSystemInDarkTheme()) it.dark else it.light }
+fun lookColor(look: AccountLook): Color = accountColorChoice(look.color).let { if (LocalBrand.current.dark) it.dark else it.light }
 
 /** The account's chosen colour in the current theme. */
 @Composable
@@ -343,7 +353,7 @@ fun AccountBadge(
     onBanner: Boolean = false,
     photo: ImageBitmap? = null,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBrand.current.dark
     val choice = accountColorChoice(look.color)
     val tint = if (dark && !onBanner) choice.dark else choice.light
     val bg = if (onBanner) Color.White.copy(alpha = 0.94f) else tint.copy(alpha = if (dark) 0.22f else 0.14f)
@@ -429,6 +439,12 @@ fun categoryIcon(category: String): ImageVector = when (category) {
     "Other" -> Icons.Rounded.MoreHoriz
     else -> Icons.Rounded.ShoppingBag
 }
+
+/**
+ * The app's one snackbar. MainActivity shows every [MainViewModel.messages] on it, so each screen only has to host it and a
+ * message (with its Undo) is still there after moving to another screen.
+ */
+val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 
 /** The emoji chosen for each category, by lower-case name. Provided once for the whole app. */
 val LocalCategoryEmojis = compositionLocalOf { emptyMap<String, String>() }

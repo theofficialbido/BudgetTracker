@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -70,7 +72,7 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
         Calc.entriesOf(all, b.name).sortedWith(compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt })
     }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(LocalSnackbar.current) }) { pad ->
         LazyColumn(
             Modifier.padding(bottom = pad.calculateBottomPadding()),
             contentPadding = PaddingValues(bottom = Spacing.xxl),
@@ -133,8 +135,11 @@ fun AccountScreen(vm: MainViewModel, account: String, categories: List<String>, 
             if (mine.isEmpty()) {
                 item(key = "empty") { EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Nothing here yet", "Entries paid from or into ${b.name} show up here.") }
             }
-            mine.forEach { e ->
-                item(key = e.key) {
+            mine.groupBy { it.date }.forEach { (day, list) ->
+                item(key = "day-${day ?: "none"}") {
+                    DayHeader(day?.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)) ?: "No date", Side)
+                }
+                items(list, key = { it.key }) { e ->
                     val counted = e.date != null && !e.date.isBefore(b.openingDay)
                     Column {
                         EntryRow(e, Side) { editing = e }

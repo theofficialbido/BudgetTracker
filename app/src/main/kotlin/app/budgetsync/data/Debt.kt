@@ -81,7 +81,7 @@ object Debts {
      */
     fun equalShares(total: Double, people: Int): List<Double> {
         if (people <= 0) return emptyList()
-        val each = Math.floor(total * 100 / people) / 100
+        val each = Math.floorDiv(Math.round(total * 100), people.toLong()) / 100.0
         val rest = cents(total - each * (people - 1))
         return listOf(rest) + List(people - 1) { each }
     }
@@ -118,6 +118,25 @@ object Debts {
             name.length > MAX_NAME -> "Use at most $MAX_NAME characters"
             else -> null
         }
+    }
+
+    /** Another person in [people] whose name [to] is, whatever the case: renaming [from] to it would add the two together. */
+    fun mergesWith(from: String, to: String, people: List<String>): String? {
+        fun key(s: String) = s.trim().lowercase(Locale.ROOT)
+        return people.firstOrNull { key(it) == key(to) && key(it) != key(from) }
+    }
+
+    /**
+     * [text] with [from]'s new name [to], when it is one the app wrote for a debt's transfer ("Lent to Sam", "Sam's share ·
+     * Dinner"). Anything the user typed is left alone.
+     */
+    fun renamedDescription(text: String, from: String, to: String): String = when {
+        text == "Lent to $from" -> "Lent to $to"
+        text == "Borrowed from $from" -> "Borrowed from $to"
+        text == "$from paid back" -> "$to paid back"
+        text == "Paid back $from" -> "Paid back $to"
+        text.startsWith("$from's share · ") -> "$to's share · " + text.removePrefix("$from's share · ")
+        else -> text
     }
 
     /** What a row was, for the list on a person's page: "You lent", "Their share of Dinner" and so on. */

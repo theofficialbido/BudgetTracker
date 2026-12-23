@@ -20,6 +20,9 @@ import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -30,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -50,6 +54,7 @@ import app.budgetsync.ui.HomeScreen
 import app.budgetsync.ui.LocalAccountLooks
 import app.budgetsync.ui.LocalAccounts
 import app.budgetsync.ui.LocalCategoryEmojis
+import app.budgetsync.ui.LocalSnackbar
 import app.budgetsync.ui.ReviewScreen
 import app.budgetsync.ui.SettingsScreen
 import kotlinx.coroutines.launch
@@ -159,8 +164,23 @@ private fun App(vm: MainViewModel, openRequest: String?, onHandled: () -> Unit) 
         if (openRequest != null) onHandled()
     }
 
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.messages.collect { m ->
+            launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar(
+                    m.text, actionLabel = if (m.undo != null) "Undo" else null,
+                    duration = if (m.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+                if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalCategoryEmojis provides emojis, LocalAccountLooks provides accountLooks, LocalAccounts provides accounts,
+        LocalSnackbar provides snackbar,
     ) {
         when (screen) {
             Screen.TABS -> savedScreens.SaveableStateProvider(Screen.TABS.name) {

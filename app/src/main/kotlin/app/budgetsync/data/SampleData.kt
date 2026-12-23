@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.withTransaction
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 
 /**
  * Invented data for trying the app (and for screenshots): three accounts, about two months of entries with made-up
@@ -28,6 +29,22 @@ object SampleData {
         "Groceries" to 4000.0, "Dining out" to 1100.0, "Transport" to 1200.0, "Bills" to 3000.0, "Shopping" to 2000.0,
         "Health" to 800.0, "Entertainment" to 900.0, "Subscriptions" to 500.0, "Other" to 600.0,
     )
+
+    /** The id for an entry confirmed from the waiting item [pendingKey]: one made from a sample item is sample data too. */
+    fun entryId(pendingKey: String): String = (if (isSample(pendingKey)) ID_PREFIX else "") + UUID.randomUUID()
+
+    fun isSample(pendingKey: String): Boolean = pendingKey.startsWith(KEY_PREFIX)
+
+    /**
+     * Whether [a] still has the balance the sample data gave it. [openingDay] is the day it was loaded with (empty when not
+     * known): with it an account is recognised under a new name too.
+     */
+    fun hasSampleOpening(a: AccountSetting, openingDay: String): Boolean = when {
+        a.name.equals(MAIN, true) && a.openingBalance == MAIN_OPENING -> true
+        a.name.equals(SAVINGS, true) && a.openingBalance == SAVINGS_OPENING -> true
+        a.name.equals(CASH, true) && a.openingBalance == CASH_OPENING -> true
+        else -> openingDay.isNotEmpty() && a.openingDay == openingDay && a.openingBalance in setOf(MAIN_OPENING, SAVINGS_OPENING, CASH_OPENING)
+    }
 
     data class Built(
         val accounts: List<AccountSetting>,
@@ -123,11 +140,11 @@ object SampleData {
         return Built(accounts, out, PLANS.map { PlanOverride(it.key, it.value) }, pending)
     }
 
-    /** Sample data may only be loaded into an empty app: no entries, waiting items or budgets, and only the starting accounts untouched. */
+    /** Sample data may only be loaded into an empty app: no entries, waiting items, debts or budgets, and only the starting accounts untouched. */
     suspend fun canLoad(db: AppDatabase): Boolean {
         val starting = setOf(Accounts.MAIN.lowercase(), Accounts.CASH.lowercase())
         return db.expenseDao().allNow().isEmpty() && db.pendingSmsDao().pendingNow().isEmpty() && db.planDao().allNow().isEmpty() &&
-            db.customCategoryDao().allNow().isEmpty() &&
+            db.customCategoryDao().allNow().isEmpty() && db.debtDao().allNow().isEmpty() &&
             db.accountDao().allNow().all { it.name.lowercase() in starting && it.openingBalance == 0.0 }
     }
 
@@ -143,13 +160,17 @@ object SampleData {
             built.pending.forEach { db.pendingSmsDao().insert(it) }
             true
         }
-        if (done) Prefs(context).sampleLoaded = true
+        if (done) Prefs(context).run {
+            sampleLoaded = true
+            sampleOpeningDay = built.accounts.first().openingDay
+        }
         return done
     }
 
     /**
-     * Removes the sample entries, waiting items and budgets. The accounts it made go too, unless entries of the user's own
-     * use them; Main account and Cash go back to a 0 balance (only if still at the sample's balance).
+     * Removes the sample entries (also those confirmed from its waiting items), waiting items and budgets. Savings goes too,
+     * unless entries of the user's own use it; the accounts that stay, renamed or not, go back to a 0 balance (only if still
+     * at the sample's balance).
      */
     suspend fun clear(context: Context) {
         val db = AppDatabase.get(context)
@@ -163,12 +184,11 @@ object SampleData {
                 db.accountDao().delete(SAVINGS)
                 prefs.renameAccount(SAVINGS, null)
             }
-            db.accountDao().find(MAIN)?.let { if (it.openingBalance == MAIN_OPENING) db.accountDao().setOpening(MAIN, 0.0, today) }
-            db.accountDao().find(CASH)?.let {
-                if (it.openingBalance == CASH_OPENING) { db.accountDao().setOpening(CASH, 0.0, today) }
-                db.accountDao().setPosition(CASH, 1)
-            }
+            db.accountDao().allNow().filter { hasSampleOpening(it, prefs.sampleOpeningDay) }
+                .forEach { db.accountDao().setOpening(it.name, 0.0, today) }
+            db.accountDao().setPosition(CASH, 1)
         }
         prefs.sampleLoaded = false
+        prefs.sampleOpeningDay = ""
     }
 }

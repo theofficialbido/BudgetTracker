@@ -1,6 +1,7 @@
 package app.budgetsync.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -78,6 +79,9 @@ object Alerts {
     fun hasPermission(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Whether a notification would show: allowed, and not switched off for the app in Android's settings. */
+    fun canNotify(context: Context): Boolean = hasPermission(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     /** Starts or stops the background check and the 9pm alarm to match the two settings. */
     fun reschedule(context: Context) {
@@ -160,8 +164,9 @@ object Alerts {
     fun note(context: Context, id: Int, title: String, text: String) = post(context, id, title, text)
 
     /** [openAdd] makes a tap on the notification open the Add expense screen directly. */
+    @SuppressLint("MissingPermission")   // canNotify checks it, which lint does not follow
     private fun post(context: Context, id: Int, title: String, text: String, openAdd: Boolean = false) {
-        if (!hasPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (!canNotify(context)) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT))

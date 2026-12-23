@@ -91,6 +91,9 @@ object SmsParser {
     )
     private val sentAr = Regex("""قمت\s+ب(?:تحويل|إرسال|ارسال)|(?:تحويل|إرسال|ارسال)[^\n]{0,40}?(?:إلى|الى)\s+(?!حساب)""")
 
+    /** "Incoming transfer of EGP 500 to account ****1234": money that arrived, although it reads "transfer ... to". */
+    private val incomingTransferEn = Regex("""\b(?:incoming|inward)\s+(?:\w+\s+)?transfer\b""", RegexOption.IGNORE_CASE)
+
     private val incomingEn = Regex(
         """\b(credited|received|receive|incoming|deposit|deposited|refund|refunded|salary|cashback)\b|""" +
             """\bto\s+your\s+(?:account|acc|a/c|card|wallet)\b|\bsent\s+you\b""",
@@ -223,7 +226,7 @@ object SmsParser {
             return Verdict(ParsedSms(amount, findMerchant(text), reversal = true, cardRef = findCardRef(text)), Reason.REVERSAL)
         }
 
-        val sent = sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text)
+        val sent = !incomingTransferEn.containsMatchIn(text) && (sentEn.containsMatchIn(text) || sentAr.containsMatchIn(text))
         val spending = sent || spendEn.containsMatchIn(text) || spendAr.any { it in text }
         val clearlyOut = sent || debitEn.containsMatchIn(text) || debitAr.any { it in text }
         val ipn = ipnEn.containsMatchIn(text) || ipnAr.any { it in text }

@@ -92,6 +92,28 @@ class MatchingTest {
         assertTrue(r is ReversalMatch.Result.Waiting)
     }
 
+    @Test fun aSavedExpenseThatFitsBetterWinsOverAWaitingItem() {
+        val saved = listOf(expense("shop", 200.0, "2026-11-29", account = MAIN, place = "Sample Shop"))
+        fun of(waiting: PendingSms, expenses: List<Expense> = saved) =
+            reversal(200.0, listOf(waiting), expenses, merchant = "SAMPLE SHOP", account = MAIN)
+        // another bank's payment somewhere else, with its account known or not
+        assertEquals("shop", (of(item("w", 200.0, day, sender = "HSBC", merchant = "Sample Cafe", account = CARD)) as ReversalMatch.Result.Saved).expense.id)
+        assertEquals("shop", (of(item("w", 200.0, day, sender = "HSBC", merchant = "Sample Cafe")) as ReversalMatch.Result.Saved).expense.id)
+        // the same bank, but another place
+        assertEquals("shop", (of(item("w", 200.0, day, merchant = "Sample Cafe", account = MAIN)) as ReversalMatch.Result.Saved).expense.id)
+        // as good a fit: the waiting one
+        assertTrue(of(item("w", 200.0, day, merchant = "Sample Shop", account = MAIN)) is ReversalMatch.Result.Waiting)
+        // another account's payment is never put away
+        assertEquals(ReversalMatch.Result.None, of(item("w", 200.0, day, sender = "HSBC", account = CARD), emptyList()))
+    }
+
+    @Test fun aShareAFriendPaidIsNeverReversed() {
+        val expenses = listOf(expense("friend", 80.0, "2026-11-29"), expense("mine", 80.0, "2026-11-20", account = MAIN))
+        fun of(list: List<Expense>) = ReversalMatch.find(80.0, "QNB", null, "", now, emptyList(), list, zone, exclude = setOf("friend"))
+        assertEquals("mine", (of(expenses) as ReversalMatch.Result.Saved).expense.id)
+        assertEquals(ReversalMatch.Result.None, of(expenses.take(1)))
+    }
+
     @Test fun anExpenseAlreadyAskedAboutIsLeftToThatCard() {
         val card = item("card", 80.0, day, kind = PendingSms.KIND_REVERSAL).copy(matchedExpenseId = "e1")
         val r = reversal(80.0, listOf(card), listOf(expense("e1", 80.0, "2026-11-29"), expense("e2", 80.0, "2026-11-28")))

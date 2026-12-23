@@ -129,6 +129,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The month the home screen is about. Refreshed whenever the app comes to the front, so it rolls over at month end. */
     private val currentMonth = MutableStateFlow(_bounds.value.monthOf(LocalDate.now()))
 
+    /** Today, refreshed the same way, so the days left and what is safe per day move on with the date. */
+    private val today = MutableStateFlow(LocalDate.now())
+
     /** Plans set in the app, and what was decided at each month end. */
     val plans: StateFlow<Map<String, Double>> = db.planDao().all().map { Calc.planMap(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -171,6 +174,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onOpen() {
+        today.value = LocalDate.now()
         currentMonth.value = _bounds.value.monthOf(LocalDate.now())
         SmsScanScheduler.ensurePeriodic(getApplication())
         BaseCampSync.ensurePeriodic(getApplication())
@@ -213,16 +217,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         (u as? UpdateCheck.Available)?.info?.takeIf { it.versionName != skipped && !later }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The new version to mention on Home: found and not skipped. Later keeps it there. */
+    val updateNotice: StateFlow<UpdateInfo?> = combine(_update, _updateSkipped) { u, skipped ->
+        (u as? UpdateCheck.Available)?.info?.takeIf { it.versionName != skipped }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Asks the chosen source (Settings, Updates) whether it has a newer build of this app. */
     fun checkForUpdate() {
-        viewModelScope.launch { checkForUpdateNow() }
+        viewModelScope.launch { checkForUpdateNow(force = true) }
     }
 
-    private suspend fun checkForUpdateNow() {
+    private suspend fun checkForUpdateNow(force: Boolean = false) {
         _checkingUpdate.value = true
         _updateError.value = null
         try {
-            val result = Updater.check(getApplication())
+            val result = Updater.check(getApplication(), force)
             _update.value = result
             _updateCheckedMs.value = prefs.updateCheckedMs
             if (result is UpdateCheck.Available) _promptDismissed.value = false
@@ -326,8 +335,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val incomeTemplates: StateFlow<List<Calc.Template>> = entries.map { Calc.templates(it, LocalDate.now(), income = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, currentMonth, bookkeeping, accountRows) { e, c, _, b, a ->
-        Calc.forecast(e, c, LocalDate.now(), b.first, b.second, a)
+    val forecast: StateFlow<Calc.Forecast> = combine(entries, customCategories, today, bookkeeping, accountRows) { e, c, day, b, a ->
+        Calc.forecast(e, c, day, b.first, b.second, a)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Calc.forecast(emptyList(), emptyList(), LocalDate.now()))
 
     // ---- moving where a month starts and ends ------------------------------------------------------------------
@@ -344,9 +353,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts [month] on [date] (e.g. October from 25 September); the month before ends the day before. Returns an error, or null. */
     fun startMonthOn(month: YearMonth, date: LocalDate): String? {
         val next = _bounds.value.withStart(month, date)
-            ?: return "${monthName(month)} can only start between ${_bounds.value.allowedStarts(month).let { "${it.start} and ${it.endInclusive}" }}."
+            ?: return "${monthName(month)} can only start between ${_bounds.value.allowedStarts(month).let { "${dayText(it.start)} and ${dayText(it.endInclusive)}" }}."
         saveBounds(next)
-        say(if (date == month.atDay(1)) "${monthName(month)} starts on the 1st again" else "${monthName(month)} now starts on $date")
+        say(if (date == month.atDay(1)) "${monthName(month)} starts on the 1st again" else "${monthName(month)} now starts on ${dayText(date)}")
         return null
     }
 
@@ -354,9 +363,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun endMonthOn(month: YearMonth, date: LocalDate): String? {
         val following = month.plusMonths(1)
         val next = _bounds.value.withStart(following, date.plusDays(1))
-            ?: return "${monthName(month)} can only end between ${_bounds.value.allowedStarts(following).let { "${it.start.minusDays(1)} and ${it.endInclusive.minusDays(1)}" }}."
+            ?: return "${monthName(month)} can only end between ${_bounds.value.allowedStarts(following).let { "${dayText(it.start.minusDays(1))} and ${dayText(it.endInclusive.minusDays(1))}" }}."
         saveBounds(next)
-        say(if (date == month.atEndOfMonth()) "${monthName(month)} ends on its last day again" else "${monthName(month)} now ends on $date")
+        say(if (date == month.atEndOfMonth()) "${monthName(month)} ends on its last day again" else "${monthName(month)} now ends on ${dayText(date)}")
         return null
     }
 
@@ -393,6 +402,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     refreshWidget()
                 }
             }
+            runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
@@ -416,6 +426,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (changed == 0) return "This entry no longer exists."
         say("Saved")
         refreshWidget()
+        viewModelScope.launch { runCatching { Alerts.evaluate(getApplication()) } }
         return null
     }
 
@@ -425,6 +436,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (deleted == 0) return "This entry no longer exists."
         say("Deleted")
         refreshWidget()
+        viewModelScope.launch { runCatching { Alerts.evaluate(getApplication()) } }
         return null
     }
 
@@ -526,7 +538,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             db.withTransaction {
                 val ids = db.debtDao().allNow().filter { it.person.equals(from, ignoreCase = true) }.mapNotNull { it.entryId }.toSet()
                 db.debtDao().renamePerson(from, to.trim())
-                ids.forEach { id -> db.expenseDao().get(id)?.let { e -> if (e.place.equals(from, true)) db.expenseDao().insert(e.copy(place = to.trim())) } }
+                ids.forEach { id -> db.expenseDao().get(id)?.let { e ->
+                    if (e.place.equals(from, true)) db.expenseDao().insert(
+                        e.copy(place = to.trim(), description = app.budgetsync.data.Debts.renamedDescription(e.description, e.place, to.trim())),
+                    )
+                } }
             }
         }
         return null
@@ -545,10 +561,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val what = description.trim().ifBlank { category }
         viewModelScope.launch {
+            val entryIds = mutableListOf<String>()
+            val debtIds = mutableListOf<String>()
+            suspend fun add(e: Expense) { db.expenseDao().insert(e); entryIds += e.id }
+            suspend fun add(d: app.budgetsync.data.Debt) { db.debtDao().insert(d); debtIds += d.id }
             db.withTransaction {
                 if (paidBy == null) {
                     if (myShare > 0) {
-                        db.expenseDao().insert(Expense(date = date.toString(), category = category, description = description.trim(), amount = myShare, account = account))
+                        add(Expense(date = date.toString(), category = category, description = description.trim(), amount = myShare, account = account))
                     }
                     shares.filter { it.second > 0 }.forEach { (person, share) ->
                         val name = person.trim()
@@ -558,8 +578,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 description = "$name's share · $what", account = it, toAccount = null,
                             )
                         }
-                        entry?.let { db.expenseDao().insert(it) }
-                        db.debtDao().insert(
+                        entry?.let { add(it) }
+                        add(
                             app.budgetsync.data.Debt(
                                 person = name, amount = share, date = date.toString(), note = what,
                                 kind = app.budgetsync.data.Debts.THEIR_SHARE, entryId = entry?.id,
@@ -572,8 +592,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         date = date.toString(), category = category, description = description.trim(), amount = myShare,
                         account = null, place = name,
                     )
-                    db.expenseDao().insert(mine)
-                    db.debtDao().insert(
+                    add(mine)
+                    add(
                         app.budgetsync.data.Debt(
                             person = name, amount = -myShare, date = date.toString(), note = what,
                             kind = app.budgetsync.data.Debts.MY_SHARE, entryId = mine.id,
@@ -585,13 +605,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             say(
                 if (paidBy == null) "Split saved · your share ${figure(myShare)} EGP of ${figure(total)}"
                 else "Split saved · you owe ${paidBy.trim()} ${figure(myShare)} EGP",
+                undo = {
+                    viewModelScope.launch {
+                        db.withTransaction {
+                            entryIds.forEach { db.expenseDao().delete(it) }
+                            debtIds.forEach { db.debtDao().delete(it) }
+                        }
+                        say("Removed")
+                        refreshWidget()
+                    }
+                },
             )
             refreshWidget()
             runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
-    private fun figure(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+    /** An amount and a date in a message, written as on the screens. */
+    private fun figure(v: Double) = app.budgetsync.ui.moneyPrecise(v)
+    private fun dayText(d: LocalDate) = d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
 
     /**
      * Expenses, income and transfers share one path; income and transfers are just the categories "Income" and "Transfer".
@@ -607,10 +639,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             db.expenseDao().insert(e)
             // "Saved 120 EGP · Groceries", with Undo
-            val figure = if (amount % 1.0 == 0.0) amount.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amount)
             val what = if (transfer) "${account ?: "?"} → ${toAccount ?: "?"}"
             else app.budgetsync.data.MerchantName.clean(description).ifBlank { category }
-            say("Saved $figure EGP · $what") {
+            say("Saved ${figure(amount)} EGP · $what") {
                 viewModelScope.launch {
                     db.expenseDao().delete(e.id)
                     say("Removed")
@@ -892,7 +923,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val date = Instant.ofEpochMilli(c.p.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
             c to Expense(
-                date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
+                id = SampleData.entryId(c.p.key), date = date.toString(), category = saveAs, description = c.description, amount = c.amount,
                 account = c.account, toAccount = if (transfer) c.toAccount else null, place = c.p.merchant,
                 source = when {
                     c.p.isMissing -> Expense.SOURCE_MANUAL      // a forgotten expense you are entering now
@@ -909,7 +940,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ref = c.p.cardRef.trim()
             // a transfer card may carry either side's number, so only plain spending and income teach a link
             val account = if (e.category == TRANSFER) null else c.account
-            if (ref.isEmpty() || account == null || prefs.accountForCard(ref) != null) null else ref to account
+            if (ref.isEmpty() || account == null || SampleData.isSample(c.p.key) || prefs.accountForCard(ref) != null) null else ref to account
         }.distinctBy { it.first }
         if (newLinks.isNotEmpty()) {
             newLinks.forEach { (ref, account) -> prefs.setCardAccount(ref, account) }
@@ -938,14 +969,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     INCOME -> "Income confirmed"
                     else -> "Expense confirmed"
                 },
-                undo = { undoReviewConfirm(ids, keys) },
+                undo = { undoReviewConfirm(ids, keys, newLinks) },
             )
             refreshWidget()
+            runCatching { Alerts.evaluate(getApplication()) }
         }
     }
 
-    /** Takes back a confirm: removes the entries it created and re-opens the items as PENDING, in one transaction. */
-    private fun undoReviewConfirm(entryIds: List<String>, pendingKeys: List<String>) {
+    /** Takes back a confirm: forgets the card [links] it taught, removes the entries it created and re-opens the items as PENDING. */
+    private fun undoReviewConfirm(entryIds: List<String>, pendingKeys: List<String>, links: List<Pair<String, String>>) {
+        links.forEach { (ref, account) -> if (prefs.accountForCard(ref).equals(account, ignoreCase = true)) setCardAccount(ref, null) }
         viewModelScope.launch {
             db.withTransaction {
                 entryIds.forEach { db.expenseDao().delete(it) }
@@ -960,10 +993,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyReversal(p: PendingSms) {
         val id = p.matchedExpenseId ?: return dismissPending(p)
         viewModelScope.launch {
-            db.expenseDao().delete(id)
-            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            val (expense, debts) = db.withTransaction {
+                val before = db.expenseDao().get(id) to db.debtDao().allNow().filter { it.entryId == id }
+                db.expenseDao().delete(id)
+                db.debtDao().deleteForEntry(id)
+                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+                before
+            }
             runCatching { TrainingLog.outcome(getApplication(), p.key, app.budgetsync.sms.MessageIntake.REVERSED, p.amount, "", "") }
-            say("Expense deleted")
+            say("Expense deleted", undo = { reopenCard(p, expense, debts) })
+            refreshWidget()
+            runCatching { Alerts.snapshot(getApplication()) }
+        }
+    }
+
+    /** Undo for a card's action that changed a saved entry: puts [entry] and its [debts] back as they were and the card in To review. */
+    private fun reopenCard(p: PendingSms, entry: Expense?, debts: List<app.budgetsync.data.Debt> = emptyList()) {
+        viewModelScope.launch {
+            db.withTransaction {
+                entry?.let { db.expenseDao().insert(it) }
+                debts.forEach { db.debtDao().insert(it) }
+                db.pendingSmsDao().setStatus(p.key, PendingSms.PENDING)
+            }
+            runCatching { TrainingLog.outcome(getApplication(), p.key, "", null, "", "") }
             refreshWidget()
             runCatching { Alerts.snapshot(getApplication()) }
         }
@@ -978,10 +1030,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val id = p.matchedExpenseId ?: return
         val to = p.toAccount ?: return
         viewModelScope.launch {
-            db.expenseDao().makeTransfer(id, Accounts.HUB, to)
-            db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+            val before = db.withTransaction {
+                val e = db.expenseDao().get(id)
+                db.expenseDao().makeTransfer(id, Accounts.HUB, to)
+                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
+                e
+            }
             runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, p.amount, "", TRANSFER) }
-            say("Saved as a transfer from ${Accounts.HUB} to $to")
+            say("Saved as a transfer from ${Accounts.HUB} to $to", undo = { reopenCard(p, before) })
             refreshWidget()
         }
     }
@@ -1004,7 +1060,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } ?: return@launch
             refreshWidget()
             say(
-                "$account balance lowered by ${moneyText(p.amount)} EGP",
+                "$account balance lowered by ${figure(p.amount)} EGP",
                 undo = {
                     viewModelScope.launch {
                         db.withTransaction {
@@ -1017,8 +1073,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
-
-    private fun moneyText(v: Double) = java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
 
     // ---- the weekly check-in (Statistics) -------------------------------------------------------------------------
 
@@ -1117,7 +1171,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _host.value = prefs.host; _token.value = prefs.token
         viewModelScope.launch {
             _testingConnection.value = true
-            _connectionTest.value = Updater.checkBaseCamp(getApplication())
+            _connectionTest.value = Updater.checkBaseCamp(getApplication(), force = true)
             _testingConnection.value = false
             if (prefs.updateSource == UpdateSource.BASECAMP) checkForUpdateNow()
         }

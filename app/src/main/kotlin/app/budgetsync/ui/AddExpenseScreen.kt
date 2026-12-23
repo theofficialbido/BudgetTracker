@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -238,6 +239,7 @@ fun AddExpenseScreen(
                 DateChips(date, onDate = { date = it }, onPickOther = { picking = true })
             }
 
+            SnackbarHost(LocalSnackbar.current)
             SaveBar(
                 label = when (kind) {
                     AddKind.INCOME -> "Save income"
@@ -342,8 +344,9 @@ private fun SplitSection(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        split.error?.takeIf { friends.isNotEmpty() }?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        split.error?.let {
+            // with nobody added yet it is a hint of what comes next, not a mistake
+            Text(it, color = if (friends.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

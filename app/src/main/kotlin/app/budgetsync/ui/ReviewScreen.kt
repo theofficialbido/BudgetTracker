@@ -1,5 +1,6 @@
 package app.budgetsync.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,18 +53,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -76,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -136,21 +135,12 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
     var selected by remember { mutableStateOf(setOf<String>()) }
     var dialog by remember { mutableStateOf<Pair<BulkAction, Boolean>?>(null) } // action, applies to the selection
     var pickCategory by remember { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        vm.messages.collect { m ->
-            launch {
-                snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar(m.text, actionLabel = if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Long)
-                if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
-            }
-        }
-    }
 
     val chosen = pending.filter { it.key in selected && !it.isReversal }
     val selecting = chosen.isNotEmpty()
+    BackHandler(enabled = selecting) { selected = emptySet() }
     fun confirmable(list: List<PendingSms>): List<ReviewConfirm> =
         list.filter { ReviewLogic.quickConfirmable(it, savedIds) }.mapNotNull { ReviewLogic.toConfirm(it, draftOf(it)) }
 
@@ -265,7 +255,7 @@ fun ReviewScreen(vm: MainViewModel, categories: List<String>, onBack: () -> Unit
                 Text(
                     if (action == BulkAction.CONFIRM) {
                         ReviewLogic.summary(items) + "." +
-                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (invalid or missing amount, needs a transfer check, or a missing expense to explain)." else "") +
+                            (if (skipped > 0) "\n\n$skipped item${if (skipped == 1) "" else "s"} will stay (no account chosen, invalid or missing amount, needs a transfer check, or a missing expense to explain)." else "") +
                             "\n\nReversal cards are never included. You can undo afterwards."
                     } else {
                         "Nothing is saved for these messages. Reversal cards stay in the list. You can undo afterwards."
@@ -406,16 +396,24 @@ private fun ReviewItem(
     // A missing-expense card needs a decision (what was it, or only fix the balance), so it never confirms on a swipe.
     // A card with no amount cannot be confirmed until one is typed in.
     val quickConfirm = !pairing && !p.isMissing && !(p.needsAmount && draft.value == null)
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { v ->
-            when (v) {
-                // swipe left confirms, swipe right dismisses (the user's choice)
-                SwipeToDismissBoxValue.EndToStart -> onConfirmNow()
-                SwipeToDismissBoxValue.StartToEnd -> { onDismissNow(); true }
-                else -> false
-            }
-        },
-    )
+    // Not rememberSwipeToDismissBoxState: it is saved with the list, so a card brought back by Undo would still be swiped away.
+    val density = LocalDensity.current
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember {
+        var done = false   // asked twice per swipe, when the finger lifts and when the card has left
+        SwipeToDismissBoxState(
+            SwipeToDismissBoxValue.Settled, density,
+            confirmValueChange = { v ->
+                when (v) {
+                    // swipe left confirms, swipe right dismisses (the user's choice)
+                    SwipeToDismissBoxValue.EndToStart -> { if (!done) done = onConfirmNow(); done }
+                    SwipeToDismissBoxValue.StartToEnd -> { if (!done) onDismissNow(); done = true; true }
+                    else -> false
+                }
+            },
+            positionalThreshold = threshold,
+        )
+    }
     val accent = when {
         p.isMissing -> MaterialTheme.colorScheme.error
         draft.mode == ReviewMode.INCOME -> categoryColor(MainViewModel.INCOME)

@@ -25,6 +25,22 @@ class DebtsTest {
         assertTrue(people[2].settled)
     }
 
+    @Test fun renamingToAnotherPersonsNameIsAMergeButNewCapitalsAreNot() {
+        val people = listOf("Sample A", "Sample B")
+        assertEquals("Sample B", Debts.mergesWith("Sample A", " sample b ", people))
+        assertNull(Debts.mergesWith("Sample A", "SAMPLE A", people))
+        assertNull(Debts.mergesWith("Sample A", "Sample C", people))
+    }
+
+    @Test fun aRenameFollowsIntoTheDescriptionsTheAppWrote() {
+        fun r(text: String) = Debts.renamedDescription(text, "Sam", "Sara")
+        assertEquals(
+            listOf("Lent to Sara", "Borrowed from Sara", "Sara paid back", "Paid back Sara", "Sara's share · Dinner with Sam"),
+            listOf("Lent to Sam", "Borrowed from Sam", "Sam paid back", "Paid back Sam", "Sam's share · Dinner with Sam").map(::r),
+        )
+        assertEquals("Lent to Sam for the bus", r("Lent to Sam for the bus"))
+    }
+
     @Test fun totalsSplitOwedToYouFromWhatYouOwe() {
         val (owed, owe) = Debts.totals(listOf(d("A", 400.0), d("B", 100.0), d("C", -75.5)))
         assertEquals(500.0, owed, 0.001)
@@ -37,6 +53,9 @@ class DebtsTest {
         assertEquals(listOf(33.34, 33.33, 33.33), odd)
         assertEquals(100.0, odd.sum(), 0.0001)
         assertEquals(emptyList<Double>(), Debts.equalShares(100.0, 0))
+        // 64.10 * 100 is a hair under 6410 as a double
+        assertEquals(listOf(32.05, 32.05), Debts.equalShares(64.10, 2))
+        assertEquals(listOf(0.29, 0.29), Debts.equalShares(0.58, 2))
     }
 
     @Test fun splitSharesTheRestEquallyAfterFixedShares() {

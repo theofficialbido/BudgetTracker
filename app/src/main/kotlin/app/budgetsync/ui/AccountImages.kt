@@ -1,5 +1,6 @@
 package app.budgetsync.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -70,6 +71,7 @@ object AccountImages {
 }
 
 /** The launcher icon of [pkg], null while loading and null for good if it is not installed. */
+@SuppressLint("ProduceStateDoesNotAssignValue")   // value is assigned; lint misses it
 @Composable
 fun rememberAppIcon(pkg: String): ImageBitmap? {
     val context = LocalContext.current.applicationContext
@@ -79,6 +81,7 @@ fun rememberAppIcon(pkg: String): ImageBitmap? {
 }
 
 /** The saved photo of [account] at [version], null while loading or if the file is gone. */
+@SuppressLint("ProduceStateDoesNotAssignValue")   // value is assigned; lint misses it
 @Composable
 fun rememberAccountPhoto(account: String, version: Long): ImageBitmap? {
     val context = LocalContext.current.applicationContext

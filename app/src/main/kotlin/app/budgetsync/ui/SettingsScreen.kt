@@ -1,6 +1,9 @@
 package app.budgetsync.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -78,7 +81,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -105,6 +107,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -167,6 +171,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var canInstall by remember { mutableStateOf(Updater.canInstall(ctx)) }
     // Same for Notification access, which is given on Android's own settings page.
     var notificationAccess by remember { mutableStateOf(TeldaNotifications.hasAccess(ctx)) }
+    var smsAccess by remember { mutableStateOf(SmsInboxScanner.hasPermission(ctx)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -174,6 +179,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 canInstall = Updater.canInstall(ctx)
                 val had = notificationAccess
                 notificationAccess = TeldaNotifications.hasAccess(ctx)
+                smsAccess = SmsInboxScanner.hasPermission(ctx)
                 if (notificationAccess && !had) TeldaNotifications.rebind(ctx)
             }
         }
@@ -183,17 +189,40 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val alertsCategory by vm.alertsCategory.collectAsState()
     val alertsReminder by vm.alertsReminder.collectAsState()
     val reminderHour by vm.reminderHour.collectAsState()
-    var pendingAlert by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    /** Android may refuse a permission without asking again, so say so and offer its settings page. */
+    fun sayBlocked(text: String, settings: Intent) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(text, actionLabel = "Open settings", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                runCatching { ctx.startActivity(settings) }
+            }
+        }
+    }
+    fun sayNotificationsBlocked() = sayBlocked(
+        "Notifications are off for BudgetSync.",
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
+    )
+    var pendingAlert by remember { mutableStateOf<String?>(null) }   // "category", "reminder" or "test"
     fun applyAlert(which: String, on: Boolean) {
         if (which == "category") vm.setAlerts(category = on) else vm.setAlerts(reminder = on)
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) pendingAlert?.let { applyAlert(it, true) }
+        val which = pendingAlert
         pendingAlert = null
+        when {
+            !granted -> sayNotificationsBlocked()
+            which == "test" -> vm.sendTestReminder()
+            which != null -> applyAlert(which, true)
+        }
     }
     fun toggleAlert(which: String, on: Boolean) {
         when {
-            !on || Alerts.hasPermission(ctx) -> applyAlert(which, on)
+            !on || Alerts.hasPermission(ctx) -> {
+                applyAlert(which, on)
+                if (on && !Alerts.canNotify(ctx)) sayNotificationsBlocked()
+            }
             else -> { pendingAlert = which; notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
@@ -223,8 +252,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val theme by vm.theme.collectAsState()
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var confirmSample by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     var importPreview by remember { mutableStateOf<BackupImport.Preview?>(null) }
     var importing by remember { mutableStateOf(false) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -241,7 +268,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true) else vm.setSmsEnabled(false)
+        smsAccess = SmsInboxScanner.hasPermission(ctx)
+        if (result[Manifest.permission.READ_SMS] == true) vm.setSmsEnabled(true)
+        else {
+            vm.setSmsEnabled(false)
+            sayBlocked(
+                "BudgetSync isn't allowed to read SMS.",
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
+            )
+        }
     }
     LaunchedEffect(smsEnabled) { if (smsEnabled) vm.refreshSenders() }
 
@@ -298,6 +333,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             if (!on) vm.setSmsEnabled(false)
                             else if (SmsInboxScanner.hasPermission(ctx)) vm.setSmsEnabled(true)
                             else permission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                        }
+                        if (smsEnabled && !smsAccess) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.sm, bottom = Spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                                Text(
+                                    "SMS access is off, so bank messages can't be read yet.",
+                                    Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                )
+                                TextButton(onClick = {
+                                    permission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                                }) { Text("Allow") }
+                            }
                         }
                         if (smsEnabled) {
                             RowDivider()
@@ -392,8 +443,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 Icons.Rounded.NotificationsActive, "Send a test notification", "Shows the reminder now",
                                 chevron = false,
                                 onClick = {
-                                    if (Alerts.hasPermission(ctx)) vm.sendTestReminder()
-                                    else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    when {
+                                        !Alerts.hasPermission(ctx) -> {
+                                            pendingAlert = "test"
+                                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        Alerts.canNotify(ctx) -> vm.sendTestReminder()
+                                        else -> sayNotificationsBlocked()
+                                    }
                                 },
                             )
                         }
@@ -546,6 +603,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     SettingRow(
                         Icons.Rounded.Info, "BudgetSync",
                         "Version ${installed.second} · build ${installed.first}. A private budget tracker that reads your bank messages. Everything stays on this phone.",
+                        maxLines = Int.MAX_VALUE,
                     )
                 }
             }
@@ -565,7 +623,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = { confirmSample = false; if (sampleLoaded) vm.clearSampleData() else vm.loadSampleData() }) {
-                    Text(if (sampleLoaded) "Clear" else "Load")
+                    Text(if (sampleLoaded) "Clear" else "Load", color = if (sampleLoaded) MaterialTheme.colorScheme.error else Color.Unspecified)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmSample = false }) { Text("Cancel") } },
@@ -869,7 +927,10 @@ private fun SendersSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text("Refresh")
             }
         }
-        val shown = (found + senders.filter { s -> found.none { SmsInboxScanner.sameSender(it, s) } }).take(60)
+        // the 60 most frequent, and always the ones ticked now or when the sheet opened (so one can be ticked again)
+        val tickedAtFirst = remember { senders }
+        val shown = (found + senders.filter { s -> found.none { SmsInboxScanner.sameSender(it, s) } })
+            .filterIndexed { i, s -> i < 60 || (senders + tickedAtFirst).any { SmsInboxScanner.sameSender(it, s) } }
         if (shown.isEmpty()) {
             Text("No senders found in the inbox yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -989,7 +1050,7 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear the message log?") },
             text = { Text("All $trainingCount kept messages are deleted from this phone. Export first if you still need them.") },
-            confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear") } },
+            confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearTraining() }) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
@@ -1006,6 +1067,7 @@ private fun TrainingSheet(vm: MainViewModel, trainingLog: Boolean, trainingCount
 private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
     val settings by vm.accountSettings.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
+    val lastEdited = remember { arrayOfNulls<AccountSetting>(1) }
     var editingLook by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     val hub = Accounts.hubOf(settings)
@@ -1166,11 +1228,13 @@ private fun AccountsCard(vm: MainViewModel, categories: List<String>) {
         AccountLookSheet(name, balance = null, onSave = { vm.setAccountLook(name, it) }, onDismiss = { editingLook = null })
     }
     editing?.let { name ->
-        val s = settings.firstOrNull { it.name == name }
+        // Just after a rename the list still has the old name; keep the sheet open on what it showed until it catches up.
+        val s = settings.firstOrNull { it.name == name } ?: lastEdited[0]
+        lastEdited[0] = s
         if (s == null) editing = null
         else AccountEditSheet(
             vm, s, isHub = s.name == Accounts.hubOf(settings), index = settings.indexOf(s), count = settings.size, categories = categories,
-            onRenamed = { editing = it }, onDismiss = { editing = null },
+            onRenamed = { editing = it }, onDismiss = { editing = null; lastEdited[0] = null },
         )
     }
     if (adding) {
@@ -1270,7 +1334,7 @@ private fun AccountEditSheet(
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch { vm.deleteAccount(s.name).let { e -> if (e == null) onDismiss() else deleteError = e } }
-                }) { Text("Remove") }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -1319,7 +1383,7 @@ private fun RowDivider() {
 @Composable
 private fun SettingRow(
     icon: ImageVector, title: String, description: String?, modifier: Modifier = Modifier, inset: Boolean = true,
-    warning: String? = null, trailing: @Composable () -> Unit = {},
+    warning: String? = null, maxLines: Int = 3, trailing: @Composable () -> Unit = {},
 ) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp).then(if (inset) Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm) else Modifier.padding(vertical = Spacing.sm)),
@@ -1329,7 +1393,7 @@ private fun SettingRow(
         Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             description?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
             }
             warning?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {

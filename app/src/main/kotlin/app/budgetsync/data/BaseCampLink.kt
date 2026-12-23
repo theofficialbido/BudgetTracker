@@ -192,13 +192,16 @@ object BaseCampLink {
         return found
     }
 
-    /** A client for whichever BaseCamp address answers right now, or null. If a try just failed it returns null at once. */
+    /**
+     * A client for whichever BaseCamp address answers right now, or null. If a try just failed it returns null at once.
+     * Throws [LinkException] when BaseCamp answers but refuses (wrong token, clock off).
+     */
     suspend fun connectedClient(context: Context, force: Boolean = false): BaseCampClient? {
         if (!force && System.currentTimeMillis() - unreachableAt < RETRY_AFTER_MS) return null
         return mutex.withLock {
             withContext(Dispatchers.IO) {
                 val prefs = Prefs(context)
-                if (prefs.token.isBlank()) null else try { connect(context, prefs)?.first } catch (_: LinkException) { null }
+                if (prefs.token.isBlank()) null else connect(context, prefs)?.first
             }
         }
     }
