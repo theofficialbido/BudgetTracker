@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28
+
+### Added
+- **Weekly check-in.** A button in Statistics opens the last seven days in three steps: bank messages, cash spending and account balances. It reads the week's inbox again for anything missed, sends you to To review for what is still waiting, and lists the messages you dismissed so one can be put back. If an account holds something else than the app says, type the real figure and either add the missing expense or income, or only correct the balance (with Undo). Statistics shows when you last did it.
+- **Swipe between tabs.** Swipe left or right on Home, Statistics and Debts to move between them; the tab bar follows your finger.
+
+### Changed
+- **History is now Statistics, with less on it.** Search and filters are behind the search button. The month's summary only shows what the banner and the category list do not, and the categories share one card, the top five first.
+- Back from a category, a setting or another screen returns to the tab you came from, where you left it.
+
 ## 1.27
 
 ### Added

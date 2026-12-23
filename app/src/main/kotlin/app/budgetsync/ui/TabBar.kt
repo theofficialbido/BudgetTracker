@@ -1,7 +1,5 @@
 package app.budgetsync.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
@@ -24,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +45,6 @@ private val BAR_SIDE = 20.dp
 private val BAR_GAP = 12.dp
 private const val INDICATOR_DARK = 0.13f
 private const val INDICATOR_LIGHT = 0.07f
-private const val SLIDE_MS = 280
 
 /** Room the floating tab bar takes above the system navigation: tab screens add it below their last item and their buttons. */
 val TabBarClearance = BAR_HEIGHT + BAR_GAP * 2
@@ -58,13 +54,12 @@ val LocalTabBarPadding = staticCompositionLocalOf { 0.dp }
 
 /**
  * The floating tab bar (the same design as the GIU app's): a centred pill above the system navigation, with a lighter pill
- * that slides to the current tab. The current tab's icon is filled, in the theme's colour, with its name under it; the
+ * that slides to the current tab, following the finger while the pages are swiped ([position], 0 for the first tab). The current tab's icon is filled, in the theme's colour, with its name under it; the
  * others show only their outlined icon, and screen readers hear each name.
  */
 @Composable
-fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun FloatingTabBar(tabs: List<TabItem>, selected: Int, position: () -> Float, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val position by animateFloatAsState(selected.toFloat(), tween(SLIDE_MS), label = "tab")
     val indicator = if (dark) Color.White.copy(alpha = INDICATOR_DARK) else Color.Black.copy(alpha = INDICATOR_LIGHT)
     Box(
         modifier
@@ -92,7 +87,7 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
                         val unit = constraints.maxWidth / tabs.size.toFloat()
                         val placeable = measurable.measure(Constraints.fixed(unit.roundToInt(), constraints.maxHeight))
                         layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place((unit * position.coerceIn(0f, tabs.lastIndex.toFloat())).roundToInt(), 0)
+                            placeable.place((unit * position().coerceIn(0f, tabs.lastIndex.toFloat())).roundToInt(), 0)
                         }
                     }
                     .background(indicator, CircleShape),

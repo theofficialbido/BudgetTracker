@@ -14,6 +14,8 @@ import app.budgetsync.data.Alerts
 import app.budgetsync.data.AppDatabase
 import app.budgetsync.data.BaseCampSync
 import app.budgetsync.data.Calc
+import app.budgetsync.data.CheckIn
+import app.budgetsync.data.CheckInProgress
 import app.budgetsync.data.CategoryEmoji
 import app.budgetsync.data.CustomCategory
 import app.budgetsync.data.Entry
@@ -1017,6 +1019,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun moneyText(v: Double) = java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
+
+    // ---- the weekly check-in (Statistics) -------------------------------------------------------------------------
+
+    private val _lastCheckIn = MutableStateFlow(runCatching { LocalDate.parse(prefs.lastCheckIn) }.getOrNull())
+    /** The day the last check-in was finished, or null for never. */
+    val lastCheckIn: StateFlow<LocalDate?> = _lastCheckIn.asStateFlow()
+
+    private val _checkIn = MutableStateFlow(CheckInProgress())
+    /** What is ticked so far. Kept here so it survives going to To review or Add expense and back. */
+    val checkIn: StateFlow<CheckInProgress> = _checkIn.asStateFlow()
+
+    /** Every bank message item of the last weeks, whatever became of it: the week itself and what may explain it. */
+    val recentMessages: StateFlow<List<PendingSms>> =
+        db.pendingSmsDao().sinceFlow(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Starts with nothing ticked, and reads the week's inbox again in case a message was missed. */
+    fun startCheckIn() {
+        _checkIn.value = CheckInProgress()
+        viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication(), wholeWeek = true) } }
+    }
+
+    fun setMessagesChecked(ok: Boolean) { _checkIn.value = _checkIn.value.copy(messagesOk = ok) }
+
+    fun setCashChecked(ok: Boolean) { _checkIn.value = _checkIn.value.copy(cashOk = ok) }
+
+    /** [account] really holds [actual]; it counts as checked once the app's balance is the same. Null takes that back. */
+    fun setBalanceChecked(account: String, actual: Double?) {
+        val rest = _checkIn.value.balances - account
+        _checkIn.value = _checkIn.value.copy(balances = if (actual == null) rest else rest + (account to CheckIn.cents(actual)))
+    }
+
+    /** Makes [account]'s balance [actual] by moving its opening balance; nothing is added as spending or income. */
+    fun correctBalance(account: String, actual: Double) {
+        viewModelScope.launch {
+            val before = db.withTransaction {
+                val rows = db.accountDao().allNow()
+                val b = Calc.balances(Calc.entries(db.expenseDao().allNow()), rows, LocalDate.now()).firstOrNull { it.name == account }
+                    ?: return@withTransaction null
+                val opening = CheckIn.cents(b.openingBalance) + CheckIn.cents(actual) - CheckIn.cents(b.balance)
+                db.accountDao().setOpening(account, opening / 100.0, b.openingDay.toString())
+                b
+            } ?: return@launch
+            setBalanceChecked(account, actual)
+            refreshWidget()
+            say("$account is now ${app.budgetsync.ui.moneyPrecise(actual)} EGP") {
+                viewModelScope.launch {
+                    db.accountDao().setOpening(account, before.openingBalance, before.openingDay.toString())
+                    setBalanceChecked(account, null)
+                    refreshWidget()
+                }
+            }
+        }
+    }
+
+    /** Puts a dismissed message back in To review. */
+    fun putBack(p: PendingSms) {
+        viewModelScope.launch {
+            if (db.pendingSmsDao().putBack(p.key) == 0) return@launch
+            runCatching { TrainingLog.outcome(getApplication(), p.key, "", null, "", "") }
+            say("Back in To review")
+        }
+    }
+
+    fun finishCheckIn() {
+        val today = LocalDate.now()
+        prefs.lastCheckIn = today.toString()
+        _lastCheckIn.value = today
+        _checkIn.value = CheckInProgress()
+    }
 
     fun dismissPending(p: PendingSms) = dismissPendingBatch(listOf(p))
 

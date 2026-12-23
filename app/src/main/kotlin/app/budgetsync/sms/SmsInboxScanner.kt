@@ -42,15 +42,16 @@ object SmsInboxScanner {
     /**
      * Reads inbox messages newer than the last scan from the chosen senders. The first scan, and the first one after income
      * detection is switched on, looks back a week; messages already waiting or dismissed are recognised and not added again.
+     * [wholeWeek] looks back a week whatever was read before (the weekly check-in, to catch anything missed).
      */
-    suspend fun scan(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun scan(context: Context, wholeWeek: Boolean = false) = withContext(Dispatchers.IO) {
         val prefs = Prefs(context)
         if (!prefs.smsEnabled || prefs.senders.isEmpty() || !hasPermission(context)) return@withContext
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
         val backfill = (prefs.smsIncome && !prefs.incomeBackfilled) || prefs.parserBackfillVersion < PARSER_VERSION
         val since = when {
             prefs.lastScanMs == 0L -> weekAgo
-            backfill -> minOf(weekAgo, prefs.lastScanMs)
+            backfill || wholeWeek -> minOf(weekAgo, prefs.lastScanMs)
             else -> prefs.lastScanMs
         }
         val now = System.currentTimeMillis()

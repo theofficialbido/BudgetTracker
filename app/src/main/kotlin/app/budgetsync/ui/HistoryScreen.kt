@@ -21,21 +21,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.budgetsync.data.Entry
@@ -53,6 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.budgetsync.MainViewModel
 import app.budgetsync.data.Calc
+import app.budgetsync.data.CheckIn
+import app.budgetsync.data.HistoryPeriod
+import app.budgetsync.data.HistoryType
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -60,15 +62,25 @@ import java.util.Locale
 
 private val Side = Modifier.padding(horizontal = Spacing.screen)
 
+private val FilterSaver = listSaver<HistoryFilter, String?>(
+    save = { listOf(it.query, it.type.name, it.account, it.category, it.period?.name) },
+    restore = { (query, type, account, category, period) ->
+        HistoryFilter(query.orEmpty(), HistoryType.valueOf(type!!), account, category, period?.let { HistoryPeriod.valueOf(it) })
+    },
+)
+
+/** How many categories show before "Show all". */
+private const val TOP_CATEGORIES = 5
+
 private fun shortMonth(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH))
 private fun fullMonth(m: YearMonth) = m.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
 
 /**
- * Past months at a glance: a summary card and a bar for each month, and the selected month compared with the one before.
- * Searching or choosing a filter swaps the monthly view for the matching entries, grouped by day; tap one to edit it.
+ * Statistics: the chosen month in the banner, the weekly check-in, a bar for each month, what stood out, and where the
+ * money went. The search button swaps all that for the matching entries, grouped by day; tap one to edit it.
  */
 @Composable
-fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onBack: (() -> Unit)? = null) {
+fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -> Unit, onCheckIn: () -> Unit) {
     val entries by vm.entries.collectAsState()
     val custom by vm.customCategories.collectAsState()
 
@@ -88,7 +100,10 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
         .sortedByDescending { it.actual }
     val prevName = shortMonth(selected.minusMonths(1))
     val categoryNames by vm.categories.collectAsState()
-    var filter by remember { mutableStateOf(HistoryFilter()) }
+    var filter by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(HistoryFilter()) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var allCategories by rememberSaveable { mutableStateOf(false) }
+    val lastCheckIn by vm.lastCheckIn.collectAsState()
     var editing by remember { mutableStateOf<Entry?>(null) }
     val results = remember(entries, filter, bounds) { if (filter.isActive) filter.apply(entries, LocalDate.now(), bounds) else emptyList() }
     val totals = remember(results) { HistoryFilter.totals(results) }
@@ -102,7 +117,13 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             item(key = "summary") {
-                GradientHeader(title = "History and trends", subtitle = monthLabel(selected), onBack = onBack) {
+                GradientHeader(
+                    title = "Statistics", subtitle = monthLabel(selected),
+                    actions = {
+                        if (searching) HeaderAction(Icons.Rounded.Close, "Close search") { searching = false; filter = HistoryFilter() }
+                        else HeaderAction(Icons.Rounded.Search, "Search and filter entries") { searching = true }
+                    },
+                ) {
                     Text(
                         "Spent in ${fullMonth(selected)}", color = OnBannerMuted, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(top = Spacing.sm),
@@ -116,7 +137,7 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                         Text(" EGP", color = OnBannerMuted, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.alignByBaseline())
                     }
                     StatLine(
-                        listOf("${money(current.incomeReceived)} in", "${money(current.total.actual)} out", "${leftAtEnd?.let { money(it) } ?: "—"} left"),
+                        listOf("${money(current.incomeReceived)} in", "${leftAtEnd?.let { money(it) } ?: "—"} left"),
                         color = OnBannerMuted, modifier = Modifier.padding(top = Spacing.sm),
                     )
                     val diff = current.total.actual - previous.total.actual
@@ -134,8 +155,8 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                 }
             }
 
-            item(key = "filters") {
-                HistoryFilterBar(filter, categoryNames, { filter = it }, Side)
+            if (searching) {
+                item(key = "filters") { HistoryFilterBar(filter, categoryNames, { filter = it }, Side) }
             }
 
             if (filter.isActive) {
@@ -160,22 +181,28 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
                     items(list, key = { "e-${it.key}" }) { e -> EntryRow(e, Side) { editing = e } }
                 }
             } else {
-            item(key = "report") { MonthReportCard(report, Side) }
+            item(key = "check-in") {
+                val due = CheckIn.due(lastCheckIn, LocalDate.now())
+                NoticeRow(
+                    Icons.Rounded.TaskAlt, if (due) MaterialTheme.colorScheme.primary else incomeColor(),
+                    title = "Weekly check-in",
+                    subtitle = lastCheckIn?.let { "Last done ${dateLabel(it.toString()).replaceFirstChar { c -> if (it >= LocalDate.now().minusDays(1)) c.lowercaseChar() else c }}" }
+                        ?: "Check messages, cash and balances",
+                    onClick = onCheckIn, modifier = Side,
+                )
+            }
 
             item(key = "chart") {
                 AppCard(Side) {
                     Column(Modifier.padding(Spacing.lg)) {
-                        Text("Spending by month", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Tap a month to look at it.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = Spacing.md),
-                        )
+                        Text("Spending by month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = Spacing.md))
                         MonthBars(points, selected) { selectedText = it.toString() }
                         ChartLegend(Modifier.padding(top = Spacing.md))
                     }
                 }
             }
+
+            if (report.hasHighlights) item(key = "report") { MonthReportCard(report, Side) }
 
             if (rows.isEmpty()) {
                 item(key = "empty") {
@@ -187,45 +214,20 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
             } else {
                 item(key = "cat-title") { SectionHeader("Where it went", Side) }
                 val total = current.total.actual.coerceAtLeast(1.0)
-                items(rows, key = { "c-${it.name}" }) { c ->
-                    val before = previous.categories.firstOrNull { it.name == c.name }?.actual ?: 0.0
-                    val change = c.actual - before
-                    val share = (c.actual / total).toFloat().coerceIn(0f, 1f)
-                    val anim by animateFloatAsState(share, tween(600), label = "bar")
-                    val (icon, changeText) = when {
-                        before <= 0 && c.actual > 0 -> Icons.Rounded.AutoAwesome to "New this month"
-                        change > 0.5 -> Icons.Rounded.ArrowUpward to "${money(change)} more than $prevName"
-                        change < -0.5 -> Icons.Rounded.ArrowDownward to "${money(-change)} less than $prevName"
-                        else -> Icons.Rounded.Remove to "Same as $prevName"
-                    }
-                    AppCard(Side, onClick = { onCategory(c.name, selected.toString()) }) {
-                        Column(Modifier.padding(Spacing.md)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconBadge(c.name)
-                                Spacer(Modifier.width(Spacing.md))
-                                Column(Modifier.weight(1f)) {
-                                    Text(c.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            icon, contentDescription = null, modifier = Modifier.size(14.dp),
-                                            tint = if (change > 0.5) statusColor("WATCH") else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Spacer(Modifier.width(Spacing.xs))
-                                        Text(
-                                            changeText, style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                                        )
-                                    }
-                                }
-                                Column(Modifier.padding(start = Spacing.sm), horizontalAlignment = Alignment.End) {
-                                    Text(money(c.actual), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                    Text(
-                                        "${(share * 100).toInt()}%", style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                                    )
+                item(key = "categories") {
+                    AppCard(Side) {
+                        Column(Modifier.padding(vertical = Spacing.xs)) {
+                            (if (allCategories) rows else rows.take(TOP_CATEGORIES)).forEach { c ->
+                                CategoryShare(
+                                    c.name, c.actual, (c.actual / total).toFloat().coerceIn(0f, 1f),
+                                    before = previous.categories.firstOrNull { it.name == c.name }?.actual ?: 0.0, prevName = prevName,
+                                ) { onCategory(c.name, selected.toString()) }
+                            }
+                            if (rows.size > TOP_CATEGORIES) {
+                                TextButton(onClick = { allCategories = !allCategories }, Modifier.align(Alignment.CenterHorizontally)) {
+                                    Text(if (allCategories) "Show fewer" else "Show all ${rows.size}")
                                 }
                             }
-                            CardProgress(anim, accentFor(c.name), Modifier.padding(top = Spacing.md))
                         }
                     }
                 }
@@ -234,6 +236,42 @@ fun HistoryScreen(vm: MainViewModel, onCategory: (name: String, month: String) -
         }
     }
     editing?.let { e -> EntryEditor(vm, e, categoryNames) { editing = null } }
+}
+
+/** One category of the month: its amount, a thin bar for its share, and the change from the month before when there is one. */
+@Composable
+private fun CategoryShare(name: String, actual: Double, share: Float, before: Double, prevName: String, onClick: () -> Unit) {
+    val anim by animateFloatAsState(share, tween(600), label = "bar")
+    val change = actual - before
+    val changeText = when {
+        before <= 0 && actual > 0 -> "New this month"
+        change > 0.5 -> "${money(change)} more than $prevName"
+        change < -0.5 -> "${money(-change)} less than $prevName"
+        else -> null
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(name, 36.dp)
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f)) {
+            Row {
+                Text(
+                    name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Text(money(actual), style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = Spacing.sm))
+            }
+            CardProgress(anim, accentFor(name), Modifier.padding(top = Spacing.xs))
+            changeText?.let {
+                Text(
+                    it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Spacing.xs),
+                )
+            }
+        }
+    }
 }
 
 /** What the bars and the green tick mean, in words as well as shape. */

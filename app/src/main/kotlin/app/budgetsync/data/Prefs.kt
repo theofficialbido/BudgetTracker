@@ -139,6 +139,11 @@ class Prefs(context: Context) {
         get() = sp.getString("lastReminderDate", "") ?: ""
         set(v) = sp.edit().putString("lastReminderDate", v).apply()
 
+    /** The day the last weekly check-in was finished (yyyy-MM-dd), empty for never. */
+    var lastCheckIn: String
+        get() = sp.getString("lastCheckIn", "") ?: ""
+        set(v) = sp.edit().putString("lastCheckIn", v).apply()
+
     var lastScanMs: Long
         get() = sp.getLong("lastScanMs", 0L)
         set(v) = sp.edit().putLong("lastScanMs", v).apply()

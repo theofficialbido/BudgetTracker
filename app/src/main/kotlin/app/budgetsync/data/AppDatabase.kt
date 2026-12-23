@@ -166,6 +166,14 @@ abstract class PendingSmsDao {
     @Query("SELECT * FROM pending_sms WHERE receivedAt >= :since")
     abstract suspend fun since(since: Long): List<PendingSms>
 
+    /** [since], kept up to date (the weekly check-in). */
+    @Query("SELECT * FROM pending_sms WHERE receivedAt >= :since")
+    abstract fun sinceFlow(since: Long): Flow<List<PendingSms>>
+
+    /** Puts a dismissed item back in To review; anything else is left alone. */
+    @Query("UPDATE pending_sms SET status = 'PENDING' WHERE `key` = :key AND status = 'DISMISSED'")
+    abstract suspend fun putBack(key: String): Int
+
     /** The item already made from this message, when it was seen before. */
     @Query(
         "SELECT * FROM pending_sms WHERE sender = :sender AND bodyHash = :hash " +

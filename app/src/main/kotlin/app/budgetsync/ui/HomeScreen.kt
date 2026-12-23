@@ -122,7 +122,7 @@ fun HomeScreen(
     categories: List<String>,
     onAdd: (income: Boolean) -> Unit,
     onCategory: (String) -> Unit,
-    onHistory: () -> Unit,
+    onStatistics: () -> Unit,
     onReview: () -> Unit,
     onAccount: (String) -> Unit,
     onSettings: () -> Unit,
@@ -284,7 +284,7 @@ fun HomeScreen(
                     }
                 }
 
-                item(key = "cat-title") { SectionHeader("Categories", Side, action = "History", onAction = onHistory) }
+                item(key = "cat-title") { SectionHeader("Categories", Side, action = "Statistics", onAction = onStatistics) }
                 items(drag.names, key = { "cat-$it" }) { name ->
                     val t = linesByName[name] ?: return@items
                     val index = drag.names.indexOf(name)

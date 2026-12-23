@@ -363,7 +363,7 @@ fun StatLine(parts: List<String>, modifier: Modifier = Modifier, color: Color = 
 
 /**
  * The header above a group of cards: a title and, optionally, one quiet text action on the right
- * (e.g. "History"). The same everywhere: titleMedium, 8 dp above, sitting on the screen margin you pass in [modifier].
+ * (e.g. "Statistics"). The same everywhere: titleMedium, 8 dp above, sitting on the screen margin you pass in [modifier].
  */
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {

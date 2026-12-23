@@ -9,7 +9,7 @@ plugins {
 // key and a higher versionCode. The versionCode is minutes since 2026-01-01, so every build is newer than the last one
 // without anyone remembering to bump it.
 val appVersionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
-val appVersionName = "1.27"
+val appVersionName = "1.28"
 
 // Where the in-app updater looks for new releases: GitHub "owner/repo". Forks can pass -PupdateRepo=owner/repo.
 val updateRepo = (findProperty("updateRepo") as String?)?.takeIf { it.isNotBlank() } ?: "theofficialbido/BudgetTracker"

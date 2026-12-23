@@ -90,6 +90,9 @@ fun AddExpenseScreen(
     startAsIncome: Boolean,
     onSave: (amount: Double, category: String, description: String, date: LocalDate, account: String?, toAccount: String?) -> Unit,
     onBack: () -> Unit,
+    /** Filled in already when the weekly check-in opens this screen: the account and the amount that is missing. */
+    startAccount: String? = null,
+    startAmount: String = "",
 ) {
     var kind by remember { mutableStateOf(if (startAsIncome) AddKind.INCOME else AddKind.EXPENSE) }
     val income = kind == AddKind.INCOME
@@ -97,14 +100,14 @@ fun AddExpenseScreen(
     val allEntries by vm.entries.collectAsState()
     // most recently used categories first; ones never used keep their own order after them
     val ordered = remember(categories, allEntries) { categoriesByRecentUse(categories, allEntries) }
-    var amount by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf(startAmount) }
     var description by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var picking by remember { mutableStateOf(false) }
     var addingCategory by remember { mutableStateOf(false) }
     // each kind starts on the account it used last time (Cash for spending, the main account for income the first time)
-    var expenseAccount by remember { mutableStateOf(vm.lastAccount(income = false)) }
-    var incomeAccount by remember { mutableStateOf(vm.lastAccount(income = true)) }
+    var expenseAccount by remember { mutableStateOf(startAccount ?: vm.lastAccount(income = false)) }
+    var incomeAccount by remember { mutableStateOf(startAccount ?: vm.lastAccount(income = true)) }
     // Spending starts on the category set for its account in Settings, else the one used most recently. Choosing another
     // account switches to that account's category until a category is picked by hand (or from a usual one).
     val accountRows = LocalAccounts.current

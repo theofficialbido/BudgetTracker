@@ -40,14 +40,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.budgetsync.data.HistoryFilter
 import app.budgetsync.data.HistoryPeriod
 import app.budgetsync.data.HistoryType
+import app.budgetsync.data.MerchantName
 import app.budgetsync.data.MonthReport
-import java.time.format.TextStyle
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * The search box and filters at the top of History. One scrolling row holds a Filters chip (with how many are set) and the
+ * The search box and filters of Statistics, shown by its search button. One scrolling row holds a Filters chip (with how many are set) and the
  * type chips; Filters opens the period, account and category rows, each scrolling sideways like the chip rows on Home.
  * Typing searches the description, place and category. Changes are reported through [onChange].
  */
@@ -130,68 +128,36 @@ private fun HistoryChipGroup(label: String, chips: @Composable () -> Unit) {
     }
 }
 
-/** Plain-English comparison with the month before, e.g. "1,200 EGP more than November (+15%)". */
-internal fun monthChangeText(r: MonthReport): String {
-    val prev = r.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    if (r.previousSpent <= 0) return "Nothing recorded in $prev to compare with."
-    val pct = r.changePercent?.let { abs(it * 100).roundToInt() }
-    return when {
-        r.change > 0.5 -> "Spent ${money(r.change)} EGP more than $prev (+$pct%)."
-        r.change < -0.5 -> "Spent ${money(-r.change)} EGP less than $prev (-$pct%)."
-        else -> "About the same as $prev."
-    }
-}
+/** There is something to say about the month beyond the banner's figures. */
+internal val MonthReport.hasHighlights: Boolean get() = hasData && (planned > 0 || income > 0 || biggest != null)
 
 /**
- * One month told on a card: spent against planned with its status, income, saved, the top three categories, anything over
- * plan, the biggest single expense and how it compares with the month before.
+ * What stands out in one month: spent against planned with its status, what was saved, anything over plan and the biggest
+ * expense. Income, the change from the month before and the categories are in the banner and the list, so not repeated here.
  */
 @Composable
-internal fun MonthReportCard(report: MonthReport, modifier: Modifier = Modifier, onCategory: (String) -> Unit = {}) {
+internal fun MonthReportCard(report: MonthReport, modifier: Modifier = Modifier) {
     AppCard(modifier) {
         Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Text("${monthLabel(report.month)} summary", style = MaterialTheme.typography.titleMedium)
-            if (!report.hasData) {
-                Text("Nothing recorded this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                return@Column
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Spent ${money(report.spent)} of ${money(report.planned)} EGP planned",
-                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
-                )
-                Text(report.status, style = MaterialTheme.typography.labelLarge, color = statusColor(report.status))
-            }
-            HistoryStat("Income", "${money(report.income)} EGP", incomeColor())
-            HistoryStat(
-                if (report.saved >= 0) "Saved" else "Overspent vs income", "${money(abs(report.saved))} EGP",
-                if (report.saved >= 0) incomeColor() else statusColor("OVER"),
-            )
-            if (report.topCategories.isNotEmpty()) {
-                Text("Top categories", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                report.topCategories.forEach { c ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconBadge(c.name)
-                        Spacer(Modifier.width(Spacing.md))
-                        Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${money(c.amount)} · ${(c.share * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (report.overPlan.isNotEmpty()) {
-                Text("Over plan", style = MaterialTheme.typography.labelMedium, color = statusColor("OVER"))
-                report.overPlan.forEach { o ->
+            if (report.planned > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "${o.name}: ${money(o.actual)} of ${money(o.planned)} (${money(o.actual - o.planned)} over)",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "${money(report.spent)} of ${money(report.planned)} EGP planned",
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
                     )
+                    Pill(report.status, statusColor(report.status))
                 }
             }
-            report.biggest?.let { b ->
-                val what = b.description.ifBlank { b.category }
-                HistoryStat("Biggest expense", "${money(b.amount)} · $what", MaterialTheme.colorScheme.onSurface)
+            if (report.income > 0) {
+                HistoryStat(
+                    if (report.saved >= 0) "Saved" else "Spent more than came in", "${money(abs(report.saved))} EGP",
+                    if (report.saved >= 0) incomeColor() else statusColor("OVER"),
+                )
             }
-            Text(monthChangeText(report), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            report.overPlan.forEach { o -> HistoryStat("${o.name} over plan", "${money(o.actual - o.planned)} EGP", statusColor("OVER")) }
+            report.biggest?.let { b ->
+                HistoryStat("Biggest", "${MerchantName.clean(b.description).ifBlank { b.category }} · ${money(b.amount)}", MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 }

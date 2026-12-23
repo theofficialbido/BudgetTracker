@@ -24,7 +24,8 @@ When you allow it, BudgetSync reads the SMS your bank sends and the payment noti
 - **Plans and categories that fit you.** A clean default set of categories, any number of your own, a plan per category, emoji, drag-to-reorder, and OK / WATCH / OVER statuses.
 - **Flexible months.** A month can start or end early, for example to follow a payday, without losing its name or statistics.
 - **Quick to use.** Quick-add chips for what you repeat, a home-screen widget, launcher shortcuts, an evening reminder and optional category alerts.
-- **History at a glance.** Six months of spending and income, a summary of each month (top categories, anything over plan, the biggest expense, the change from the month before) and a breakdown by category. Search by shop, note or category and filter by type, period, account and category.
+- **Statistics at a glance.** Six months of spending and income, what stood out in each month (spent against planned, saved, anything over plan, the biggest expense) and where the money went, with the change from the month before. Search by shop, note or category and filter by type, period, account and category.
+- **Weekly check-in.** From Statistics, look over the last seven days in one place: the bank messages (including any you dismissed), your cash spending and every account's balance. Fix what is wrong or add what is missing on the way.
 - **Debts and split bills.** The Debts tab keeps who owes you and whom you owe: lend, borrow, record a repayment in full or in part, and see each person's history. Split a bill from Add expense: only your share counts as spending, and the rest goes into Debts whether you or a friend paid.
 - **Looks the way you like.** Light, dark or system mode, eight colour themes, a custom theme and wallpaper colours on Android 12 and later.
 - **Automatic updates.** BudgetSync checks GitHub Releases once a day (switch it off, or check by hand, in Settings, Updates), shows what is new and installs the new version over the old one after verifying it is signed with the same key. BaseCamp can still be used as the update source.
@@ -37,7 +38,7 @@ When you allow it, BudgetSync reads the SMS your bank sends and the payment noti
     <td align="center"><img src="docs/screenshots/home.png" alt="Left to spend, across accounts" width="200"><br><sub>Left to spend, across accounts</sub></td>
     <td align="center"><img src="docs/screenshots/to-review.png" alt="Bank messages to confirm" width="200"><br><sub>Bank messages to confirm</sub></td>
     <td align="center"><img src="docs/screenshots/categories.png" alt="Budgets by category" width="200"><br><sub>Budgets by category</sub></td>
-    <td align="center"><img src="docs/screenshots/history.png" alt="History and trends" width="200"><br><sub>History and trends</sub></td>
+    <td align="center"><img src="docs/screenshots/statistics.png" alt="Statistics" width="200"><br><sub>Statistics</sub></td>
   </tr>
 </table>
 
