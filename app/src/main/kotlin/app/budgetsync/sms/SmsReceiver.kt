@@ -23,7 +23,8 @@ class SmsReceiver : BroadcastReceiver() {
             try {
                 bySender.forEach { (sender, msgs) ->
                     if (sender.isNotBlank()) {
-                        SmsInboxScanner.consider(context, sender, msgs.joinToString("") { it.messageBody ?: "" }, at)
+                        // A failure must not stop the app; the inbox scan (every 15 minutes) reads the message again.
+                        runCatching { SmsInboxScanner.consider(context, sender, msgs.joinToString("") { it.messageBody ?: "" }, at) }
                     }
                 }
             } finally {
