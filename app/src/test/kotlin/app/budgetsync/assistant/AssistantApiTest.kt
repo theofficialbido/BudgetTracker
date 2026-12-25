@@ -43,6 +43,16 @@ class AssistantApiTest {
         assertEquals(LocalDate.of(2026, 10, 1), (add("Gym", 5.0, "2026-10-01") as AssistantApi.Parsed.Ok).entry.date)
     }
 
+    @Test fun addRejectsAmountsDatesAndTextNoOneWouldEnter() {
+        assertTrue(add("Gym", 1e300) is AssistantApi.Parsed.Error)
+        assertTrue(add("Gym", 0.004) is AssistantApi.Parsed.Error)
+        assertEquals(12.35, (add("Gym", 12.345) as AssistantApi.Parsed.Ok).entry.amount, 0.0)
+        assertTrue(add("Gym", 5.0, "2206-11-03") is AssistantApi.Parsed.Error)
+        assertTrue(add("Gym", 5.0, "0026-11-03") is AssistantApi.Parsed.Error)
+        assertTrue(add("Gym", 5.0, "2027-06-01") is AssistantApi.Parsed.Ok)
+        assertTrue(AssistantApi.parseAdd(null, "Gym", "x".repeat(501), 5.0, custom, today) is AssistantApi.Parsed.Error)
+    }
+
     @Test fun countAndMonthParsing() {
         assertEquals(10, AssistantApi.parseCount(null))
         assertEquals(100, AssistantApi.parseCount(5000))

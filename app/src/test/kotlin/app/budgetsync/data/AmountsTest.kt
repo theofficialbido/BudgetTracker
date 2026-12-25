@@ -35,6 +35,18 @@ class AmountsTest {
         assertNull(Amounts.parse("abc"))
     }
 
+    @Test fun onlyWholePiastresOfASensibleSizeAreAccepted() {
+        assertEquals(1.01, Amounts.parse("1.005")!!, 0.0)
+        assertEquals(12.35, Amounts.parse("12.345")!!, 0.0)
+        assertEquals(0.0, Amounts.parse("0.004")!!, 0.0)
+        assertEquals(1_000_000_000.0, Amounts.parse("1,000,000,000")!!, 0.0)
+        assertNull(Amounts.parse("1,000,000,001"))
+        assertNull("used to be Infinity", Amounts.parse("9".repeat(400)))
+        assertNull(Amounts.whole(Double.NaN))
+        assertNull(Amounts.whole(Double.NEGATIVE_INFINITY))
+        assertEquals(-5.25, Amounts.whole(-5.25)!!, 0.0)
+    }
+
     @Test fun cleanKeepsDigitsAndSeparatorsOnly() {
         assertEquals("1,200.5", Amounts.clean("1,2a00.5 EGP"))
         assertEquals("٣٥٠٫٥", Amounts.clean("٣٥٠٫٥ج"))
