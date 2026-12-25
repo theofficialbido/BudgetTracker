@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Importing a damaged or foreign backup is refused before anything is replaced, and an interrupted import can no longer leave the app without its data.
+- Pressing a To review button twice does it once, and Undo always brings back the original entry.
+- Amounts are kept to whole piastres and impossible figures are ignored, so a category that is exactly on plan shows as such.
+- The BaseCamp pairing code is stored encrypted.
+
 ## 1.28
 
 ### Added
