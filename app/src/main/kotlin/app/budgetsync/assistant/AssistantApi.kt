@@ -96,13 +96,13 @@ object AssistantApi {
         .put("income", summary.incomeReceived)
         .put("spent", summary.total.actual)
         .put("planned", summary.total.planned)
-        .put("remaining", summary.total.planned - summary.total.actual)
+        .put("remaining", Calc.toCents(summary.total.planned - summary.total.actual))
         .put("leftToSpend", leftToSpend)
         .put("categories", JSONArray().apply {
             summary.categories.forEach {
                 put(
                     JSONObject().put("name", it.name).put("emoji", emojis[it.name.lowercase()] ?: "")
-                        .put("planned", it.planned).put("spent", it.actual).put("remaining", it.planned - it.actual)
+                        .put("planned", it.planned).put("spent", it.actual).put("remaining", Calc.toCents(it.planned - it.actual))
                 )
             }
         })

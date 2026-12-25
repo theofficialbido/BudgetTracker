@@ -37,6 +37,15 @@ class CalcTest {
         plans: Map<String, Double> = this.plans,
     ) = Calc.summarize(entries, custom, month, plans)
 
+    @Test fun spendingExactlyThePlanIsOverHoweverTheEntriesAddUp() {
+        // as doubles these make 599.9999999999999, which used to show as "watch"
+        val s = summarize(listOf(224.95, 287.15, 87.9).map { e("2026-09-02", "Groceries", it) }, plans = mapOf("Groceries" to 600.0))
+        val groceries = s.categories.first { it.name == "Groceries" }
+        assertEquals(600.0, groceries.actual, 0.0)
+        assertEquals("OVER", groceries.status)
+        assertEquals(600.0, s.total.actual, 0.0)
+    }
+
     @Test fun addsUpEntriesPerCategoryAndInTotal() {
         val sum = summarize(listOf(e("2026-09-29", "Dining out", 175.0), e("2026-09-30", "Dining out", 100.0), e("2026-09-30", "Groceries", 50.0)))
         assertEquals(275.0, sum.categories.first { it.name == "Dining out" }.actual, 0.001)

@@ -130,7 +130,7 @@ object Calc {
         toCents(balances(entries, settings, fallbackDay).sumOf { it.balance })
 
     /** To the piastre and never -0, so adding many amounts up does not leave a balance like -0.00000001. */
-    private fun toCents(v: Double) = Math.round(v * 100) / 100.0
+    fun toCents(v: Double): Double = Math.round(v * 100) / 100.0
 
     /** True once any account has an opening balance; until then the total is only what the entries moved. */
     fun hasOpeningBalances(balances: List<AccountBalance>): Boolean = balances.any { it.openingBalance != 0.0 }
@@ -194,18 +194,19 @@ object Calc {
         val spending = inMonth.filter { it.isSpending }
         // An entry whose category no longer exists counts under "Other".
         val orphans = spending.filter { s -> all.none { it.first.equals(s.category, true) } }.sumOf { it.amount }
+        // Sums are put back to whole piastres: 224.95 + 287.15 + 87.9 adds up to 599.9999999999999, not 600.
 
         val lines = all.map { (name, planned) ->
             var actual = spending.filter { it.category.equals(name, true) }.sumOf { it.amount }
             if (name.equals("Other", true)) actual += orphans
-            summary(name, planned, actual, watch, over, name in customNames)
+            summary(name, planned, toCents(actual), watch, over, name in customNames)
         }
-        val totalPlanned = lines.sumOf { it.planned }
-        val totalActual = lines.sumOf { it.actual }
+        val totalPlanned = toCents(lines.sumOf { it.planned })
+        val totalActual = toCents(lines.sumOf { it.actual })
         // Same rule as each category, so a total exactly on plan agrees with its lines (and 0 of 0 is OK, not WATCH).
         val totalStatus = status(totalPlanned, totalActual, watch, over)
         val total = CategorySummary("Total", totalPlanned, totalActual, ratio(totalActual, totalPlanned), totalStatus)
-        val income = inMonth.filter { it.isIncome }.sumOf { it.amount }
+        val income = toCents(inMonth.filter { it.isIncome }.sumOf { it.amount })
         return MonthSummary(month, lines, total, income)
     }
 
