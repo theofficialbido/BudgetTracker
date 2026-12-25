@@ -6,7 +6,7 @@ import android.content.Context
  * Small settings store: BaseCamp address and code (for app updates and the budget copy), SMS options and each sender's
  * account, the accounts last used, reminders and month dates. Opening balances are in the database ([AccountSetting]).
  */
-class Prefs(context: Context) {
+class Prefs(context: Context, private val secrets: SecretBox = KeystoreBox) {
     private val sp = context.applicationContext.getSharedPreferences("budgetsync", Context.MODE_PRIVATE)
 
     // ---- appearance (Settings, Appearance) ---------------------------------------------------------------------
@@ -63,9 +63,25 @@ class Prefs(context: Context) {
         get() = sp.getString("lastHost", "") ?: ""
         set(v) = sp.edit().putString("lastHost", v).apply()
 
+    /**
+     * The BaseCamp pairing code, sealed with a key that never leaves the Android Keystore. One saved by an earlier version is
+     * sealed the first time it is read. Only on a phone whose Keystore does not work does it stay readable in the app's private storage.
+     */
     var token: String
-        get() = sp.getString("token", "") ?: ""
-        set(v) = sp.edit().putString("token", v.trim()).apply()
+        get() {
+            sp.getString(TOKEN_SEALED, null)?.let { return secrets.open(it) ?: "" }
+            val plain = sp.getString("token", "") ?: ""
+            if (plain.isNotEmpty()) token = plain
+            return plain
+        }
+        set(v) {
+            val code = v.trim()
+            val sealed = if (code.isEmpty()) null else secrets.seal(code)
+            sp.edit().apply {
+                if (sealed != null) { putString(TOKEN_SEALED, sealed); remove("token") }
+                else { putString("token", code); remove(TOKEN_SEALED) }
+            }.apply()
+        }
 
     var smsEnabled: Boolean
         get() = sp.getBoolean("smsEnabled", false)
@@ -332,6 +348,9 @@ class Prefs(context: Context) {
     companion object {
         /** Used only when automatic discovery finds nothing; the user enters BaseCamp's address in Settings. */
         const val DEFAULT_HOST = ""
+
+        /** The key of the sealed [token]. */
+        const val TOKEN_SEALED = "tokenSealed"
 
         /** The key of [builtInCategories]. */
         const val BUILT_IN_CATEGORIES = "builtInCategories"
