@@ -162,6 +162,10 @@ abstract class PendingSmsDao {
     @Query("UPDATE pending_sms SET status = 'CONFIRMED' WHERE `key` = :key AND status = 'PENDING'")
     abstract suspend fun claim(key: String): Int
 
+    /** Marks an item dismissed only if it is still waiting, like [claim]; 1 if this call did it. */
+    @Query("UPDATE pending_sms SET status = 'DISMISSED' WHERE `key` = :key AND status = 'PENDING'")
+    abstract suspend fun dismiss(key: String): Int
+
     @Update
     abstract suspend fun update(sms: PendingSms)
 
