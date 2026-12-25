@@ -157,6 +157,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val smsEnabled = _smsEnabled.asStateFlow()
     private val _trainingLog = MutableStateFlow(prefs.trainingLog)
     val trainingLog = _trainingLog.asStateFlow()
+    private val _dayTotals = MutableStateFlow(prefs.dayTotals)
+    /** Whether each day in a list of entries shows its total. */
+    val dayTotals = _dayTotals.asStateFlow()
     /** How many messages the training log holds. */
     val trainingCount: StateFlow<Int> = db.messageLogDao().count()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -1210,6 +1213,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshSenders()
             viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication()) } }
         }
+    }
+
+    fun setDayTotals(on: Boolean) {
+        prefs.dayTotals = on
+        _dayTotals.value = on
     }
 
     fun setTrainingLog(on: Boolean) {

@@ -92,6 +92,11 @@ class Prefs(context: Context, private val secrets: SecretBox = KeystoreBox) {
         get() = sp.getBoolean("teldaEnabled", false)
         set(v) = sp.edit().putBoolean("teldaEnabled", v).apply()
 
+    /** Show each day's total (income minus spending) next to the day in the lists of entries. */
+    var dayTotals: Boolean
+        get() = sp.getBoolean("dayTotals", true)
+        set(v) = sp.edit().putBoolean("dayTotals", v).apply()
+
     /** Keep the text of messages read, and what became of them, until exported or cleared (Settings, Message log). Off unless switched on. */
     var trainingLog: Boolean
         get() = sp.getBoolean("trainingLog", false)

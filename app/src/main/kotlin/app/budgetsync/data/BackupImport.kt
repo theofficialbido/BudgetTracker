@@ -134,7 +134,7 @@ object BackupImport {
 
     private val BOOLEANS = setOf(
         "dynamicColor", "autoDiscover", "smsEnabled", "teldaEnabled", "trainingLog", "smsIncome", "incomeBackfilled",
-        "alertsCategory", "alertsReminder", "syncEnabled",
+        "alertsCategory", "alertsReminder", "syncEnabled", "dayTotals",
     )
     private val INTS = setOf("themeAccent", "themeBannerStart", "themeBannerEnd", "parserBackfillVersion", "reminderHour")
     private val STRINGS = setOf(

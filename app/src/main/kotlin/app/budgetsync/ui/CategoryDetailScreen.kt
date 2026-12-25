@@ -92,6 +92,7 @@ fun CategoryDetailScreen(
             .sortedByDescending { it.total }
     }
     val days = remember(items) { items.groupBy { it.date?.toString() ?: "" }.toList() }
+    val dayTotals by vm.dayTotals.collectAsState()
     val expanded = remember { mutableStateOf(setOf<String>()) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(LocalSnackbar.current) }) { pad ->
@@ -231,7 +232,7 @@ fun CategoryDetailScreen(
 
                 item(key = "all-title") { SectionHeader("All entries", Side) }
                 days.forEach { (day, list) ->
-                    item(key = "d-$day") { DayHeader(dateLabel(day), Side) }
+                    item(key = "d-$day") { DayHeader(dateLabel(day), Side, if (dayTotals && day.isNotEmpty()) Calc.dayNet(list) else null) }
                     items(list, key = { "e-${it.key}" }) { e ->
                         EntryRow(e, Side) { editing = e }
                     }

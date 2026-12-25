@@ -76,7 +76,7 @@ class BackupImportTest {
         // Prefs would fail on these every time the app opens
         listOf(
             """{"smsEnabled":{"t":"s","v":"true"}}""", """{"reminderHour":{"t":"l","v":20}}""", """{"senders":{"t":"s","v":"Bank"}}""",
-            """{"lastScanMs":{"t":"i","v":5}}""", """{"accountIcon.Cash":{"t":"i","v":5}}""", """{"accountPhotoVersion.Cash":{"t":"s","v":"5"}}""",
+            """{"lastScanMs":{"t":"i","v":5}}""", """{"dayTotals":{"t":"s","v":"on"}}""", """{"accountIcon.Cash":{"t":"i","v":5}}""", """{"accountPhotoVersion.Cash":{"t":"s","v":"5"}}""",
         ).forEach { assertThrows(it, BackupException::class.java) { BackupImport.decodePrefs(it) } }
         assertEquals(5L, BackupImport.decodePrefs("""{"balanceCheckedAt.Cash":{"t":"l","v":5}}""")["balanceCheckedAt.Cash"])
     }

@@ -369,6 +369,34 @@ class CalcTest {
         assertEquals(100.0 + 2000 - 150, b[3].balance, 0.001)
     }
 
+    @Test fun dayNetIsIncomeMinusSpending() {
+        val day = "2026-11-05"
+        assertEquals(-265.0, Calc.dayNet(listOf(on(MAIN, day, "Groceries", 155.0), on(CASH, day, "Other", 110.0)))!!, 0.0)
+        assertEquals(205.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 470.0), on(MAIN, day, "Other", 265.0), transfer(day, 290.0)))!!, 0.0)
+        assertEquals("a refund counts back", 25.0, Calc.dayNet(listOf(on(MAIN, day, "Other", -25.0)))!!, 0.0)
+    }
+
+    @Test fun dayNetAddsUpInWholePiastres() {
+        val day = "2026-11-05"
+        assertEquals(-600.0, Calc.dayNet(listOf(224.95, 287.15, 87.9).map { on(MAIN, day, "Other", it) })!!, 0.0)
+        // 0.3 - 0.1 - 0.2 is not zero as doubles
+        assertEquals(0.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 0.3), on(MAIN, day, "Other", 0.1), on(MAIN, day, "Other", 0.2)))!!, 0.0)
+    }
+
+    @Test fun dayNetOfIncomeAndSpendingCancellingOutIsZeroNotNothing() {
+        val day = "2026-11-05"
+        assertEquals(0.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 80.0), on(CASH, day, "Other", 80.0)))!!, 0.0)
+    }
+
+    @Test fun dayNetLeavesOutTransfersDebtsLoansAndShares() {
+        val day = "2026-11-05"
+        val lent = on(MAIN, day, Calc.TRANSFER, 60.0)                  // to a person: no second account
+        val paidBack = on(null, day, Calc.TRANSFER, 40.0, to = CASH)   // from a person: no first account
+        assertNull(Calc.dayNet(listOf(transfer(day, 3200.0), lent, paidBack)))
+        assertNull(Calc.dayNet(emptyList()))
+        assertEquals("my share of a split bill only", -30.0, Calc.dayNet(listOf(on(MAIN, day, "Dining out", 30.0), lent, paidBack))!!, 0.0)
+    }
+
     @Test fun entriesOfAnAccountIncludeTransfersInAndOut() {
         val all = listOf(transfer("2026-11-02", 10.0, MAIN, CASH), on(CASH, "2026-11-03", "Other", 5.0), on(MAIN, "2026-11-03", "Other", 5.0))
         assertEquals(2, Calc.entriesOf(all, CASH).size)

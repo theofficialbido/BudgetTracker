@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.CalendarViewDay
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudSync
@@ -245,6 +246,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val smsIncome by vm.smsIncome.collectAsState()
     val teldaEnabled by vm.teldaEnabled.collectAsState()
     val trainingLog by vm.trainingLog.collectAsState()
+    val dayTotals by vm.dayTotals.collectAsState()
     val trainingCount by vm.trainingCount.collectAsState()
     val senders by vm.senders.collectAsState()
     val categories by vm.categories.collectAsState()
@@ -305,6 +307,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 // ---- Appearance ----------------------------------------------------------------------------------
                 SectionHeader("Appearance")
                 AppCard { AppearanceCard(vm, theme, onCustom = { sheet = SettingsSheet.CUSTOM_THEME }) }
+                AppCard {
+                    SwitchRow(
+                        Icons.Rounded.CalendarViewDay, "Show each day's total",
+                        if (dayTotals) "Next to each day: green when more came in, red when more went out" else "Off",
+                        dayTotals,
+                        infoTitle = "Each day's total",
+                        info = "Next to each day on Home and in a category: the money that came in that day minus what you spent. " +
+                            "Transfers between your accounts, debts and other people's shares don't count. On Home it follows the filter you picked.",
+                        onChange = vm::setDayTotals,
+                    )
+                }
 
                 // ---- Accounts ------------------------------------------------------------------------------------
                 SectionHeader("Accounts")

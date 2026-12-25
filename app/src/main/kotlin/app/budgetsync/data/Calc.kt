@@ -130,6 +130,17 @@ object Calc {
         toCents(balances(entries, settings, fallbackDay).sumOf { it.balance })
 
     /** To the piastre and never -0, so adding many amounts up does not leave a balance like -0.00000001. */
+    /**
+     * A day's total for the line above its entries: income minus spending, added up in whole piastres. Transfers count for
+     * neither, and so do debts, loans and other people's shares, which are transfers with one side outside your accounts.
+     * Null when nothing counts (only transfers, or no entries).
+     */
+    fun dayNet(entries: List<Entry>): Double? {
+        val counted = entries.filter { !it.isTransfer }
+        if (counted.isEmpty()) return null
+        return counted.sumOf { Math.round(it.amount * 100) * (if (it.isIncome) 1L else -1L) } / 100.0
+    }
+
     fun toCents(v: Double): Double = Math.round(v * 100) / 100.0
 
     /** True once any account has an opening balance; until then the total is only what the entries moved. */
