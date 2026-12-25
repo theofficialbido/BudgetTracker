@@ -23,6 +23,11 @@ class BaseCampClient(host: String, token: String, private val connectMs: Int = 4
     private val base = "http://" + host.trim().removePrefix("http://").trimEnd('/') + "/api/budget"
     private val token = RequestSigner.normalize(token)
 
+    init {
+        // A code without a single letter or digit ("----") would sign with a key anyone can guess.
+        if (this.token.isEmpty()) throw LinkException(LinkException.Kind.AUTH, "Wrong pairing token")
+    }
+
     /** Proves BaseCamp answers at this address (signed, with the right proof). Uses a route that always exists. */
     fun ping() { request("/state") }
 

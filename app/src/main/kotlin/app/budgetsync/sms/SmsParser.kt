@@ -1,5 +1,7 @@
 package app.budgetsync.sms
 
+import app.budgetsync.data.Amounts
+
 /**
  * What a bank message says. [incoming] is money that came in (a transfer, salary, deposit); it is offered as income, never as
  * an expense. [ipn] marks an instant (IPN / InstaPay) transfer. For spending [merchant] is where the money went; for incoming
@@ -296,7 +298,7 @@ object SmsParser {
         for (w in balanceWord.findAll(text)) {
             val m = balanceTail.find(text.substring(w.range.last + 1)) ?: continue
             if (!currencyAlone.containsMatchIn(m.groupValues[1]) && m.groupValues[4].isEmpty()) continue
-            val v = m.groupValues[3].replace(",", "").toDoubleOrNull() ?: continue
+            val v = m.groupValues[3].replace(",", "").toDoubleOrNull()?.let { Amounts.whole(it) } ?: continue
             return if (m.groupValues[2] == "-") -v else v
         }
         return null
@@ -306,7 +308,7 @@ object SmsParser {
         val hits = (amountAfter.findAll(text) + amountBefore.findAll(text))
             .sortedBy { it.range.first }
             .filter { !balanceHint.containsMatchIn(text.substring(maxOf(0, it.range.first - 20), it.range.first)) }
-        return hits.firstNotNullOfOrNull { it.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { v -> v > 0 } }
+        return hits.firstNotNullOfOrNull { it.groupValues[1].replace(",", "").toDoubleOrNull()?.let { v -> Amounts.whole(v) }?.takeIf { v -> v > 0 } }
     }
 
     /** "at X" first, then HSBC's "<date> X Purchase". Runs of spaces ("SAMPLE          CA") become one. */

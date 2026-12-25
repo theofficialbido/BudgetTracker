@@ -24,6 +24,7 @@ import app.budgetsync.data.MonthBounds
 import app.budgetsync.data.MonthSummary
 import app.budgetsync.data.PlanOverride
 import app.budgetsync.data.PendingSms
+import app.budgetsync.data.ReviewActions
 import app.budgetsync.data.ReviewConfirm
 import app.budgetsync.data.Prefs
 import app.budgetsync.data.SampleData
@@ -156,6 +157,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val smsEnabled = _smsEnabled.asStateFlow()
     private val _trainingLog = MutableStateFlow(prefs.trainingLog)
     val trainingLog = _trainingLog.asStateFlow()
+    private val _dayTotals = MutableStateFlow(prefs.dayTotals)
+    /** Whether each day in a list of entries shows its total. */
+    val dayTotals = _dayTotals.asStateFlow()
     /** How many messages the training log holds. */
     val trainingCount: StateFlow<Int> = db.messageLogDao().count()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -748,17 +752,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * account again; if it was the main account, the first one left becomes the main account. Returns an error, or null.
      */
     suspend fun deleteAccount(name: String): String? {
-        val rows = db.accountDao().allNow()
-        if (rows.size <= 1) return "Keep at least one account."
-        val used = db.expenseDao().countForAccount(name)
-        if (used > 0) return "$used entr${if (used == 1) "y uses" else "ies use"} $name. Rename it instead, or move those entries first."
-        val wasHub = Accounts.hubOf(rows).equals(name, ignoreCase = true)
-        db.withTransaction {
+        // checked and removed in one transaction, so an entry saved meanwhile is never left without its account
+        val problem = db.withTransaction {
+            val rows = db.accountDao().allNow()
+            if (rows.size <= 1) return@withTransaction "Keep at least one account."
+            val used = db.expenseDao().countForAccount(name)
+            if (used > 0) return@withTransaction "$used entr${if (used == 1) "y uses" else "ies use"} $name. Rename it instead, or move those entries first."
             db.accountDao().delete(name)
             db.pendingSmsDao().renameAccountFrom(name, null)
             db.pendingSmsDao().renameAccountTo(name, null)
-            if (wasHub) db.accountDao().allNow().firstOrNull()?.let { db.accountDao().setHub(it.name) }
+            if (Accounts.hubOf(rows).equals(name, ignoreCase = true)) db.accountDao().allNow().firstOrNull()?.let { db.accountDao().setHub(it.name) }
+            null
         }
+        if (problem != null) return problem
         AccountPhotos.delete(getApplication(), name)
         prefs.renameAccount(name, null)
         _senderAccounts.value = prefs.senderAccounts
@@ -949,13 +955,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // Only items still waiting are saved, each once: a card confirmed twice (double tap, swipe and tap, the same
             // card twice in one list) must never become two entries.
-            val done = db.withTransaction {
-                saved.filter { (c, e) ->
-                    val claimed = db.pendingSmsDao().claim(c.p.key) == 1
-                    if (claimed) db.expenseDao().insert(e)
-                    claimed
-                }
-            }
+            val done = ReviewActions.confirm(db, saved)
             if (done.isEmpty()) return@launch
             done.forEach { (c, e) ->
                 runCatching { TrainingLog.outcome(getApplication(), c.p.key, PendingSms.CONFIRMED, c.amount, c.description, e.category) }
@@ -991,15 +991,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A reversal card's "Delete expense": the reversed expense is removed, like any other delete. */
     fun applyReversal(p: PendingSms) {
-        val id = p.matchedExpenseId ?: return dismissPending(p)
+        if (p.matchedExpenseId == null) return dismissPending(p)
         viewModelScope.launch {
-            val (expense, debts) = db.withTransaction {
-                val before = db.expenseDao().get(id) to db.debtDao().allNow().filter { it.entryId == id }
-                db.expenseDao().delete(id)
-                db.debtDao().deleteForEntry(id)
-                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
-                before
-            }
+            val (expense, debts) = ReviewActions.takeBack(db, p) ?: return@launch
             runCatching { TrainingLog.outcome(getApplication(), p.key, app.budgetsync.sms.MessageIntake.REVERSED, p.amount, "", "") }
             say("Expense deleted", undo = { reopenCard(p, expense, debts) })
             refreshWidget()
@@ -1027,18 +1021,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * becomes the transfer, and this message is done.
      */
     fun acceptTransferPair(p: PendingSms) {
-        val id = p.matchedExpenseId ?: return
         val to = p.toAccount ?: return
         viewModelScope.launch {
-            val before = db.withTransaction {
-                val e = db.expenseDao().get(id)
-                db.expenseDao().makeTransfer(id, Accounts.HUB, to)
-                db.pendingSmsDao().setStatus(p.key, PendingSms.CONFIRMED)
-                e
+            when (val r = ReviewActions.pair(db, p)) {
+                ReviewActions.Pairing.AlreadyHandled -> {}
+                ReviewActions.Pairing.NoMatch -> say("The entry it matched has changed. Save this one on its own instead.")
+                is ReviewActions.Pairing.Done -> {
+                    runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, p.amount, "", TRANSFER) }
+                    say("Saved as a transfer from ${r.from} to $to", undo = { reopenCard(p, r.before) })
+                    refreshWidget()
+                }
             }
-            runCatching { TrainingLog.outcome(getApplication(), p.key, PendingSms.CONFIRMED, p.amount, "", TRANSFER) }
-            say("Saved as a transfer from ${Accounts.HUB} to $to", undo = { reopenCard(p, before) })
-            refreshWidget()
         }
     }
 
@@ -1064,7 +1057,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 undo = {
                     viewModelScope.launch {
                         db.withTransaction {
-                            db.accountDao().upsert(before)
+                            db.accountDao().setOpening(account, before.openingBalance, before.openingDay)
                             db.pendingSmsDao().setStatus(p.key, PendingSms.PENDING)
                         }
                         refreshWidget()
@@ -1150,11 +1143,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissPendingBatch(items: List<PendingSms>) {
         if (items.isEmpty()) return
         viewModelScope.launch {
-            db.withTransaction { items.forEach { db.pendingSmsDao().setStatus(it.key, PendingSms.DISMISSED) } }
-            items.forEach { runCatching { TrainingLog.outcome(getApplication(), it.key, PendingSms.DISMISSED, null, "", "") } }
-            val keys = items.map { it.key }
+            val keys = ReviewActions.dismiss(db, items.map { it.key })
+            if (keys.isEmpty()) return@launch
+            keys.forEach { runCatching { TrainingLog.outcome(getApplication(), it, PendingSms.DISMISSED, null, "", "") } }
             say(
-                if (items.size == 1) "Dismissed" else "${items.size} items dismissed",
+                if (keys.size == 1) "Dismissed" else "${keys.size} items dismissed",
                 undo = {
                     viewModelScope.launch {
                         db.withTransaction { keys.forEach { db.pendingSmsDao().setStatus(it, PendingSms.PENDING) } }
@@ -1220,6 +1213,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshSenders()
             viewModelScope.launch { runCatching { SmsInboxScanner.scan(getApplication()) } }
         }
+    }
+
+    fun setDayTotals(on: Boolean) {
+        prefs.dayTotals = on
+        _dayTotals.value = on
     }
 
     fun setTrainingLog(on: Boolean) {

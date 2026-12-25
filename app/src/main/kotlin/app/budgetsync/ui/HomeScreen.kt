@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
@@ -158,7 +160,13 @@ fun HomeScreen(
     val entries = allEntries.sortedWith(
         compareByDescending<Entry> { it.date ?: LocalDate.MIN }.thenByDescending { it.createdAt },
     )
-    val shown = entries.filter { filter == null || it.category.equals(filter, ignoreCase = true) }.take(40)
+    val filtered = entries.filter { filter == null || it.category.equals(filter, ignoreCase = true) }
+    val shown = filtered.take(40)
+    // Each day's total counts all of that day's entries in the filter, even ones past the 40 shown.
+    val dayTotals by vm.dayTotals.collectAsState()
+    val dayNets = remember(allEntries, filter, dayTotals) {
+        if (dayTotals) filtered.filter { it.date != null }.groupBy { it.date }.mapValues { Calc.dayNet(it.value) } else emptyMap()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -349,7 +357,8 @@ fun HomeScreen(
                     val label = dateLabel(e.date?.toString() ?: "")
                     if (label != lastLabel) {
                         lastLabel = label
-                        item(key = "h-$label-${e.key}") { DayHeader(label, Side) }
+                        val net = dayNets[e.date]
+                        item(key = "h-$label-${e.key}") { DayHeader(label, Side, net) }
                     }
                     item(key = e.key) {
                         EntryRow(e, Side.animateItem()) { editing = e }
@@ -398,13 +407,29 @@ fun HomeScreen(
     }
 }
 
-/** "Today", "Yesterday", "Mon 28 Sep" above a day's entries. */
+/**
+ * "Today", "Yesterday", "Mon 28 Sep" above a day's entries. With [net] ([Calc.dayNet]) the day's total is at the end:
+ * green when more came in than went out, red when less.
+ */
 @Composable
-fun DayHeader(label: String, modifier: Modifier = Modifier) {
-    Text(
-        label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(top = Spacing.xs),
-    )
+fun DayHeader(label: String, modifier: Modifier = Modifier, net: Double? = null) {
+    val spoken = if (net == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = "$label, ${dayTotalSpoken(net)}" }
+    Row(modifier.fillMaxWidth().padding(top = Spacing.xs).then(spoken), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (net != null) {
+            Text(
+                dayTotalText(net), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                color = when {
+                    net > 0 -> incomeColor()
+                    net < 0 -> negativeColor()
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
 }
 
 /**

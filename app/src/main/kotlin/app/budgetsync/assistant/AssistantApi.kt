@@ -2,6 +2,7 @@ package app.budgetsync.assistant
 
 import app.budgetsync.data.AccountBalance
 import app.budgetsync.data.Accounts
+import app.budgetsync.data.Amounts
 import app.budgetsync.data.Calc
 import app.budgetsync.data.CustomCategory
 import app.budgetsync.data.Expense
@@ -15,6 +16,11 @@ import java.time.YearMonth
 object AssistantApi {
     const val MAX_RECENT = 100
     const val DEFAULT_RECENT = 10
+    const val MAX_DESCRIPTION = 500
+
+    /** Dates outside this range are a slip (a wrong century or year), not an entry. */
+    private const val MAX_DAYS_AHEAD = 366L
+    private val EARLIEST: LocalDate = LocalDate.of(2000, 1, 1)
 
     /** A validated request to add an entry. [account] is null when the caller did not say; the app then uses the last one. */
     data class NewEntry(val date: LocalDate, val category: String, val description: String, val amount: Double, val account: String? = null)
@@ -48,13 +54,18 @@ object AssistantApi {
         if (wanted.isEmpty()) return Parsed.Error("category is required. Valid categories: ${names.joinToString(", ")}")
         val category = names.firstOrNull { it.equals(wanted, ignoreCase = true) }
             ?: return Parsed.Error("unknown category \"$wanted\". Valid categories: ${names.joinToString(", ")}")
-        val amount = toDouble(amountRaw) ?: return Parsed.Error("amount is required and must be a number")
-        if (amount <= 0.0) return Parsed.Error("amount must be greater than 0")
+        val number = toDouble(amountRaw) ?: return Parsed.Error("amount is required and must be a number")
+        if (number <= 0.0) return Parsed.Error("amount must be greater than 0")
+        val amount = Amounts.whole(number) ?: return Parsed.Error("amount is too large")
+        if (amount <= 0.0) return Parsed.Error("amount must be at least 0.01")
         val date = if (dateRaw.isNullOrBlank()) today else runCatching { LocalDate.parse(dateRaw.trim()) }.getOrNull()
             ?: return Parsed.Error("date must be yyyy-MM-dd")
+        if (date < EARLIEST || date > today.plusDays(MAX_DAYS_AHEAD)) return Parsed.Error("date must be between $EARLIEST and a year from today")
+        val description = descriptionRaw?.trim().orEmpty()
+        if (description.length > MAX_DESCRIPTION) return Parsed.Error("description must be at most $MAX_DESCRIPTION characters")
         val account = if (accountRaw.isNullOrBlank()) null else Accounts.normalize(accountRaw)
             ?: return Parsed.Error("unknown account \"${accountRaw.trim()}\". Valid accounts: ${Accounts.ALL.joinToString(", ")}")
-        return Parsed.Ok(NewEntry(date, category, descriptionRaw?.trim().orEmpty(), amount, account))
+        return Parsed.Ok(NewEntry(date, category, description, amount, account))
     }
 
     /** The accounts in their order, with the balance the app shows. */
@@ -85,13 +96,13 @@ object AssistantApi {
         .put("income", summary.incomeReceived)
         .put("spent", summary.total.actual)
         .put("planned", summary.total.planned)
-        .put("remaining", summary.total.planned - summary.total.actual)
+        .put("remaining", Calc.toCents(summary.total.planned - summary.total.actual))
         .put("leftToSpend", leftToSpend)
         .put("categories", JSONArray().apply {
             summary.categories.forEach {
                 put(
                     JSONObject().put("name", it.name).put("emoji", emojis[it.name.lowercase()] ?: "")
-                        .put("planned", it.planned).put("spent", it.actual).put("remaining", it.planned - it.actual)
+                        .put("planned", it.planned).put("spent", it.actual).put("remaining", Calc.toCents(it.planned - it.actual))
                 )
             }
         })

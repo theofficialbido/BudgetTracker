@@ -63,10 +63,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true   // Robolectric reads the manifest and resources
+    }
 }
 
 kotlin { jvmToolchain(17) }
+
+// Room writes each database version's schema here; the files are committed, so a change without a migration shows up in review.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 /**
  * Optional, for BaseCamp users on Windows: builds the release APK and copies it with a version.json to
@@ -101,4 +107,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json.test)
+    testImplementation(libs.robolectric)
 }

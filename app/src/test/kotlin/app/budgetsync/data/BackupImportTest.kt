@@ -23,7 +23,7 @@ class BackupImportTest {
 
     @Test fun oldestAndCurrentDatabaseVersionsAreAccepted() {
         assertEquals(1, BackupImport.parseManifest(manifest(dbVersion = 1)).dbVersion)
-        assertEquals(11, BackupImport.parseManifest(manifest(dbVersion = 11)).dbVersion)
+        assertEquals(AppDatabase.VERSION, BackupImport.parseManifest(manifest(dbVersion = AppDatabase.VERSION)).dbVersion)
     }
 
     @Test fun wrongFormatIsRejected() {
@@ -33,7 +33,7 @@ class BackupImportTest {
     }
 
     @Test fun newerDatabaseVersionIsRejectedWithAClearMessage() {
-        val e = assertThrows(BackupException::class.java) { BackupImport.parseManifest(manifest(dbVersion = 12)) }
+        val e = assertThrows(BackupException::class.java) { BackupImport.parseManifest(manifest(dbVersion = AppDatabase.VERSION + 1)) }
         assertTrue(e.message!!.contains("newer version"))
         assertTrue(e.message!!.contains("update BudgetSync"))
     }
@@ -72,6 +72,15 @@ class BackupImportTest {
         assertThrows(BackupException::class.java) { BackupImport.decodePrefs("nope") }
     }
 
+    @Test fun aSettingOfTheWrongTypeIsRejected() {
+        // Prefs would fail on these every time the app opens
+        listOf(
+            """{"smsEnabled":{"t":"s","v":"true"}}""", """{"reminderHour":{"t":"l","v":20}}""", """{"senders":{"t":"s","v":"Bank"}}""",
+            """{"lastScanMs":{"t":"i","v":5}}""", """{"dayTotals":{"t":"s","v":"on"}}""", """{"accountIcon.Cash":{"t":"i","v":5}}""", """{"accountPhotoVersion.Cash":{"t":"s","v":"5"}}""",
+        ).forEach { assertThrows(it, BackupException::class.java) { BackupImport.decodePrefs(it) } }
+        assertEquals(5L, BackupImport.decodePrefs("""{"balanceCheckedAt.Cash":{"t":"l","v":5}}""")["balanceCheckedAt.Cash"])
+    }
+
     @Test fun pairingCodeAndStateKeysAreNeverImported() {
         val json = """{
             "token":{"t":"s","v":"secret"},
@@ -85,6 +94,7 @@ class BackupImportTest {
         }"""
         assertEquals(setOf("host"), BackupImport.decodePrefs(json).keys)
         assertFalse(BackupImport.isImportableKey("token"))
+        assertFalse(BackupImport.isImportableKey(Prefs.TOKEN_SEALED))
         assertFalse(BackupImport.isImportableKey("updateFound"))
         assertFalse(BackupImport.isImportableKey("askedNotifications"))
         assertTrue(BackupImport.isImportableKey("accountColor.QNB"))

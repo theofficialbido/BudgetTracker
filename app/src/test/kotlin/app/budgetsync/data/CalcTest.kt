@@ -37,6 +37,15 @@ class CalcTest {
         plans: Map<String, Double> = this.plans,
     ) = Calc.summarize(entries, custom, month, plans)
 
+    @Test fun spendingExactlyThePlanIsOverHoweverTheEntriesAddUp() {
+        // as doubles these make 599.9999999999999, which used to show as "watch"
+        val s = summarize(listOf(224.95, 287.15, 87.9).map { e("2026-09-02", "Groceries", it) }, plans = mapOf("Groceries" to 600.0))
+        val groceries = s.categories.first { it.name == "Groceries" }
+        assertEquals(600.0, groceries.actual, 0.0)
+        assertEquals("OVER", groceries.status)
+        assertEquals(600.0, s.total.actual, 0.0)
+    }
+
     @Test fun addsUpEntriesPerCategoryAndInTotal() {
         val sum = summarize(listOf(e("2026-09-29", "Dining out", 175.0), e("2026-09-30", "Dining out", 100.0), e("2026-09-30", "Groceries", 50.0)))
         assertEquals(275.0, sum.categories.first { it.name == "Dining out" }.actual, 0.001)
@@ -358,6 +367,34 @@ class CalcTest {
         assertEquals(-300.0, b[2].balance, 0.001)
         assertEquals(LocalDate.of(2026, 11, 15), b[2].openingDay)
         assertEquals(100.0 + 2000 - 150, b[3].balance, 0.001)
+    }
+
+    @Test fun dayNetIsIncomeMinusSpending() {
+        val day = "2026-11-05"
+        assertEquals(-265.0, Calc.dayNet(listOf(on(MAIN, day, "Groceries", 155.0), on(CASH, day, "Other", 110.0)))!!, 0.0)
+        assertEquals(205.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 470.0), on(MAIN, day, "Other", 265.0), transfer(day, 290.0)))!!, 0.0)
+        assertEquals("a refund counts back", 25.0, Calc.dayNet(listOf(on(MAIN, day, "Other", -25.0)))!!, 0.0)
+    }
+
+    @Test fun dayNetAddsUpInWholePiastres() {
+        val day = "2026-11-05"
+        assertEquals(-600.0, Calc.dayNet(listOf(224.95, 287.15, 87.9).map { on(MAIN, day, "Other", it) })!!, 0.0)
+        // 0.3 - 0.1 - 0.2 is not zero as doubles
+        assertEquals(0.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 0.3), on(MAIN, day, "Other", 0.1), on(MAIN, day, "Other", 0.2)))!!, 0.0)
+    }
+
+    @Test fun dayNetOfIncomeAndSpendingCancellingOutIsZeroNotNothing() {
+        val day = "2026-11-05"
+        assertEquals(0.0, Calc.dayNet(listOf(on(MAIN, day, Calc.INCOME, 80.0), on(CASH, day, "Other", 80.0)))!!, 0.0)
+    }
+
+    @Test fun dayNetLeavesOutTransfersDebtsLoansAndShares() {
+        val day = "2026-11-05"
+        val lent = on(MAIN, day, Calc.TRANSFER, 60.0)                  // to a person: no second account
+        val paidBack = on(null, day, Calc.TRANSFER, 40.0, to = CASH)   // from a person: no first account
+        assertNull(Calc.dayNet(listOf(transfer(day, 3200.0), lent, paidBack)))
+        assertNull(Calc.dayNet(emptyList()))
+        assertEquals("my share of a split bill only", -30.0, Calc.dayNet(listOf(on(MAIN, day, "Dining out", 30.0), lent, paidBack))!!, 0.0)
     }
 
     @Test fun entriesOfAnAccountIncludeTransfersInAndOut() {

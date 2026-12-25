@@ -24,3 +24,12 @@ signing.env
 testdata/
 budgetsync-training/
 budgetsync-training*.zip
+
+# Kotlin compiler sessions, environment files, more key formats
+.kotlin/
+.env
+.env.*
+*.p12
+*.pfx
+keystore.properties
+hs_err_pid*.log

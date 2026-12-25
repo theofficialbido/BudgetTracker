@@ -162,6 +162,10 @@ abstract class PendingSmsDao {
     @Query("UPDATE pending_sms SET status = 'CONFIRMED' WHERE `key` = :key AND status = 'PENDING'")
     abstract suspend fun claim(key: String): Int
 
+    /** Marks an item dismissed only if it is still waiting, like [claim]; 1 if this call did it. */
+    @Query("UPDATE pending_sms SET status = 'DISMISSED' WHERE `key` = :key AND status = 'PENDING'")
+    abstract suspend fun dismiss(key: String): Int
+
     @Update
     abstract suspend fun update(sms: PendingSms)
 
@@ -315,8 +319,8 @@ interface DebtDao {
         Expense::class, PendingSms::class, CustomCategory::class, MonthClosing::class, PlanOverride::class, LoggedMessage::class,
         AccountSetting::class, Debt::class,
     ],
-    version = 12,
-    exportSchema = false,
+    version = AppDatabase.VERSION,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
@@ -329,6 +333,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
 
     companion object {
+        /** The database version. Raise it only together with a new migration in [MIGRATIONS]; never change one already released. */
+        const val VERSION = 12
+
         @Volatile private var instance: AppDatabase? = null
 
         /** The tables BaseCamp gets a copy of; any change to them sends a new snapshot (after a short pause). */
@@ -518,6 +525,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Every update of the database, oldest first. */
+        val MIGRATIONS = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+        )
+
         /** Set once the files are being replaced: nothing may open the database again until the process restarts. */
         @Volatile private var restoring = false
 
@@ -539,10 +552,7 @@ abstract class AppDatabase : RoomDatabase() {
                 // everything that works out categories opens the database first.
                 runCatching { Calc.useBuiltIns(Prefs(app).builtInCategories) }
                 val db = Room.databaseBuilder(app, AppDatabase::class.java, "budgetsync.db")
-                    .addMigrations(
-                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-                    )
+                    .addMigrations(*MIGRATIONS)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) = seedAccounts(db, withDetails = true)
                         override fun onOpen(db: SupportSQLiteDatabase) { runCatching { loadAccounts(db) } }

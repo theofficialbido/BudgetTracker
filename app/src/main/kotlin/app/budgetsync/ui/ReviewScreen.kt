@@ -609,7 +609,7 @@ private fun Editor(
                 Modifier.fillMaxWidth().background(transferColor().copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("This is a transfer from $hub to ${p.toAccount}", fontWeight = FontWeight.SemiBold)
+                Text("This is a transfer from ${(if (p.incoming) paired.account else p.account) ?: hub} to ${p.toAccount}", fontWeight = FontWeight.SemiBold)
                 Text(
                     "It matches ${entrySummary(paired)}, already saved. Saying yes turns that into the transfer; nothing new is added.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -173,6 +173,26 @@ fun moneyPrecise(v: Double): String {
     return if (r % 1.0 == 0.0) money(r) else String.format(Locale.US, "%,.2f", r)
 }
 
+/** A day's total ([Calc.dayNet]) as shown: "+205", "−265.50", or "0" when income and spending cancel out. */
+fun dayTotalText(net: Double): String {
+    val piastres = Math.round(net * 100)
+    return when {
+        piastres > 0 -> "+" + moneyPrecise(net)
+        piastres < 0 -> "−" + moneyPrecise(-net)
+        else -> "0"
+    }
+}
+
+/** The same total for TalkBack, which reads neither the sign nor the colour in a way that tells what it means. */
+fun dayTotalSpoken(net: Double): String {
+    val piastres = Math.round(net * 100)
+    return when {
+        piastres > 0 -> moneyPrecise(net) + " EGP more received than spent"
+        piastres < 0 -> moneyPrecise(-net) + " EGP more spent than received"
+        else -> "received and spent the same"
+    }
+}
+
 /** A short figure for narrow tiles: "9,999", "12.3k", "123k", "1.2M". Use [money] wherever there is room. */
 fun moneyShort(v: Double): String {
     val a = kotlin.math.abs(v)
